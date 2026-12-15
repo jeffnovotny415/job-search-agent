@@ -42,7 +42,7 @@ class FeedbackRules(unittest.TestCase):
 
     def test_consultant_url_applies_contract_floor_even_from_old_email_cache(self):
         url='https://www.idealist.org/en/consultant-job/'+'a'*32+'-consultant'
-        for pay, expected in [('$64/hour','skip'),('$65/hour','pass')]:
+        for pay, expected in [('$49/hour','skip'),('$50/hour','pass')]:
             self.assertEqual(screen_metadata(job(url=url,salary=pay))['decision'],expected)
         jobs,complete=parse_idealist_html(f'<p><a href="{url}">Integration Consultant</a><br>Employer<br>$110/hr<br>United States (Remote)</p>')
         self.assertTrue(complete)

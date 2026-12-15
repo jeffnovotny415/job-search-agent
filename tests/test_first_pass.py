@@ -19,7 +19,7 @@ class MetadataTests(unittest.TestCase):
 
     def test_part_time_exception_and_contract_floor(self):
         self.assertEqual(screen_metadata(job(title='IT Manager (Part-Time)',salary='$50k'))['decision'],'pass')
-        for rate,decision in [(64,'skip'),(65,'pass'),(80,'pass')]:
+        for rate,decision in [(49,'skip'),(50,'pass'),(64,'pass'),(80,'pass')]:
             self.assertEqual(screen_metadata(job(employment_type='Contract',salary=f'${rate}/hr'))['decision'],decision)
         self.assertEqual(screen_metadata(job(employment_type='Part-time',salary='$40/hour'))['decision'],'pass')
         self.assertEqual(screen_metadata(job(employment_type='Part-time contract',salary='$40/hour'))['decision'],'skip')
@@ -126,7 +126,7 @@ class FirstPassPipelineTests(unittest.TestCase):
             get.assert_called_once();api.assert_not_called()
 
     def test_underpaid_and_nonremote_roles_never_create_cards(self):
-        for candidate in [job(salary='$80k'),job(location='Hybrid'),job(employment_type='Contract',salary='$60/hr')]:
+        for candidate in [job(salary='$80k'),job(location='Hybrid'),job(employment_type='Contract',salary='$49/hr')]:
             agent._PROCESSED_THIS_RUN.clear()
             with patch.object(agent,'create_trello_card') as create,patch.object(agent,'budgeted_message') as api:
                 self.assertEqual(agent.process_job(candidate,{},[],'w'),'filtered')
@@ -142,7 +142,7 @@ class FirstPassPipelineTests(unittest.TestCase):
         self.assertTrue(q.should_process(legacy,job()))
 
     def test_wellfound_alerts_are_cached_and_free(self):
-        html='''<p>found 1 new jobs</p><table><tr><td>IT Manager<br>Example Foundation / 11-50 Employees<br>$100k | Remote, United States | 5 years of exp</td></tr><tr><td><a href="https://wellfound.com/jobs/123-it-manager">Learn More</a></td></tr></table>'''
+        html='''<p>found 1 new jobs</p><table><tr><td>IT Manager<br>Example Corp / 11-50 Employees<br>$110k | Remote, United States | 5 years of exp</td></tr><tr><td><a href="https://wellfound.com/jobs/123-it-manager">Learn More</a></td></tr></table>'''
         service=Mock();service.users.return_value.messages.return_value.get.return_value.execute.return_value={'payload':{'mimeType':'text/html','body':{'data':base64.urlsafe_b64encode(html.encode()).decode()}}}
         with patch.object(agent,'search_gmail',return_value=[{'id':'mail'}]),patch.object(agent,'create_trello_card',return_value={'id':'card'}) as create,patch.object(agent,'budgeted_message') as api:
             agent.run_metadata_alerts(service,'Wellfound',self.seen,[],'w')
@@ -153,7 +153,7 @@ class FirstPassPipelineTests(unittest.TestCase):
             api.assert_not_called()
 
     def test_incomplete_old_email_is_replayed_from_saved_html(self):
-        html='''<p>found 1 new jobs</p><table><tr><td>IT Manager<br>Example Foundation / 11-50 Employees<br>$100k | Remote, United States | 5 years of exp</td></tr><tr><td><a href="https://wellfound.com/jobs/123-it-manager">Learn More</a></td></tr></table>'''
+        html='''<p>found 1 new jobs</p><table><tr><td>IT Manager<br>Example Corp / 11-50 Employees<br>$110k | Remote, United States | 5 years of exp</td></tr><tr><td><a href="https://wellfound.com/jobs/123-it-manager">Learn More</a></td></tr></table>'''
         agent.queue_extraction('old',html=html,alert_source='Wellfound')
         with patch.object(agent,'search_gmail',return_value=[]),patch.object(agent,'create_trello_card',return_value={'id':'card'}) as create,patch.object(agent,'budgeted_message') as api:
             agent.run_metadata_alerts(object(),'Wellfound',self.seen,[],'w')

@@ -57,7 +57,7 @@ class NtenParsingTests(unittest.TestCase):
         self.assertEqual(n.screen(candidate)['decision'],'skip')
 
     def test_hourly_contract_and_annual_employment_keep_existing_floors(self):
-        for kind,unit,pay,decision in [('RFP','hour','$64 Hourly','skip'),('Contract','hour','$65 Hourly','pass'),
+        for kind,unit,pay,decision in [('RFP','hour','$49 Hourly','skip'),('Contract','hour','$50 Hourly','pass'),
                                       ('Employment','year','$80,000 Yearly','skip'),('Employment','year','$80,000–115,000 Yearly','pass')]:
             candidate=opportunity();candidate.update(opportunity_type=kind,compensation_unit=unit,salary=pay,employment_type='Full-Time' if kind=='Employment' else 'Contract')
             self.assertEqual(n.screen(candidate)['decision'],decision)

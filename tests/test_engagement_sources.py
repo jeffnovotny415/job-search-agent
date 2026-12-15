@@ -24,7 +24,7 @@ class EngagementTests(unittest.TestCase):
     def test_project_budget_hourly_offer_and_staff_salary_remain_distinct(self):
         base = job(title='Website redesign', opportunity_type='RFP', compensation_unit='project', salary='$4000 fixed-price')
         self.assertEqual(n.screen(base)['decision'], 'pass')
-        base.update(compensation_unit='hour', salary='$50/hour', employment_type='Contract')
+        base.update(compensation_unit='hour', salary='$49/hour', employment_type='Contract')
         self.assertEqual(n.screen(base)['decision'], 'skip')
         base.update(title='Web Developer', opportunity_type='Employment', compensation_unit='year', salary='$80,000/year', employment_type='Full-Time')
         self.assertEqual(n.screen(base)['decision'], 'skip')

@@ -202,7 +202,7 @@ def relevant_skills(job):
     return matches
 
 
-def screen(job, annual_floor=90000, contract_floor=65, home_state='NJ'):
+def screen(job, annual_floor=90000, contract_floor=50, home_state='NJ'):
     project = job.get('compensation_unit') == 'project'
     project_track = track(job) == 'Projects'
     candidate = dict(job)

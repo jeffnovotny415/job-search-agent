@@ -122,3 +122,35 @@ def commercial_match(title):
         r'product (?:owner|operations|builder)|workflows?|integrations?|automation|internal tools?|'
         r'low[- ]code|no[- ]code|solutions builder|digital (?:operations|transformation)|enterprise applications?)\b',
         title, re.I) is not None)
+
+
+# Commercial discovery uses only evidence available before the separate deep vet.
+SYSTEMS = r'\b(?:business|enterprise|internal|information|operations?|operational|IT|CRM|financial) (?:systems?|applications?)\b|\b(?:CRM|salesforce|netsuite|airtable|ERP|SaaS|HRIS|ITSM|systems operations|application integrations?|systems? integrations?)\b'
+AUTOMATION = r'\b(?:automation|workflows?|integrations?|internal tools?|implementation|low[- ]code|no[- ]code|n8n|zapier|AI (?:agent )?(?:adoption|enablement|transformation|operations|innovation|solutions? owner)|enterprise technology|digital transformation|IT innovations?)\b'
+IT_LEAD = r'\b(?:(?:it|information technology|technology) (?:operations |services |support |infrastructure )?(?:lead|manager|director|head)|(?:director|head|manager|lead|vp) (?:of )?(?:it|information technology|technology)\b|CIO|CTO|IT (?:support and operations|service delivery)|technology operations)\b'
+
+
+def commercial_fit(job, annual_floor, hourly_floor):
+    """Transparent first-pass points. Missing facts never receive verification points."""
+    from first_pass import display_location, posted_pay
+    title = job.get('title', '')
+    domain = re.search(SYSTEMS + '|' + AUTOMATION + '|' + IT_LEAD, title, re.I)
+    owner = re.search(PRACTITIONER + r'|\b(?:CIO|CTO|VP)\b', title, re.I)
+    generic_pm = re.search(r'\b(?:project|program) (?:manager|management|lead|director)\b', title, re.I)
+    if generic_pm and not re.search(SYSTEMS + '|' + AUTOMATION, title, re.I):
+        domain = None
+    specialty = 45 if domain else 15
+    if not domain and not generic_pm and re.search(r'\b(?:applied AI|AI support operations|operations enablement|solutions consultant|technical consultant)\b', title, re.I):
+        specialty = 35
+        evidence = job.get('description', '') if job.get('description_verified') else ''
+        if re.search(r'\b(?:build|create|develop|implement|deliver|deploy|own|automate)\w*\b.{0,110}\b(?:internal tools?|AI workflows?|business systems?|integrations?|automations?)\b', evidence, re.I):
+            specialty = 45
+    if re.search(r'\b(?:QA|testing|test|industrial|marketing|sales|talent|recruiting|manufacturing|security|cyber|risk|compliance|GRC|presales|pre-sales|lifecycle)\b', title, re.I):
+        specialty = 15
+    remote = re.search(r'\b(?:remote|telecommut\w*)\b', display_location(job.get('location')) + ' ' + title, re.I)
+    upper, period, currency, _ = posted_pay(job.get('salary'))
+    pay = currency == 'USD' and upper is not None and (
+        (period == 'year' and upper >= annual_floor) or (period == 'hour' and upper >= hourly_floor))
+    points = {'specialty': specialty, 'responsibility': 20 if owner else 0,
+              'remote': 20 if remote else 0, 'pay': 15 if pay else 0}
+    return sum(points.values()), points

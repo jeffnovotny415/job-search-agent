@@ -56,15 +56,34 @@ def opportunity_type(job):
                           re.search(r'contract|freelance|1099', job.get('employment_type', ''), re.I)) else 'Employment'
 
 
+def commercial_role(job):
+    """Explicit sector/Idealist type wins. Otherwise use employer and source signals."""
+    if track(job) != 'Roles':
+        return False
+    sector = (job.get('sector') or '').casefold()
+    if sector in {'commercial', 'for-profit', 'nonprofit', 'non-profit', 'government'}:
+        return sector in {'commercial', 'for-profit'}
+    url = job.get('url') or ''
+    if '/business-job/' in url:
+        return True
+    if job.get('mission_board') or re.search(r'/(?:nonprofit|government)-job/', url):
+        return False
+    company = job.get('company') or ''
+    if re.search(r'\b(?:LLC|LLP|Ltd|Corporation|Corp)\.?$', company, re.I):
+        return True
+    if re.search(r'\b(?:foundation|nonprofit|non-profit|university|public schools|public library)\b', company, re.I):
+        return False
+    return job.get('source') in {'Greenhouse', 'Lever', 'We Work Remotely', 'Wellfound (Gmail alert)',
+        'LinkedIn (Gmail alert)', 'Built In (Gmail alert)', 'WordPress Jobs',
+        'Make community', 'Airtable community', 'n8n community'} or bool(job.get('direct_board'))
+
+
 def priority(job):
     if track(job) == 'Projects':
         return 0
-    if job.get('mission_board') or job.get('source') in {
-            'Idealist (Gmail alert)', 'NTEN', 'Tech Jobs for Good', 'FFWD Jobs', 'Remote Impact', 'Recidiviz'}:
-        return 1
-    return 2
+    return 2 if commercial_role(job) else 1
 
 
 def priority_label(job):
-    return ('Ravensbreath Lab', 'Mission-focused source — verify employer type',
-            'Other remote role — verify sector')[priority(job)]
+    return ('Ravensbreath Lab', 'Mission-focused or unclassified — verify employer type',
+            'Commercial screening — verify sector')[priority(job)]

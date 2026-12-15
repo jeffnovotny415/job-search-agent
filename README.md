@@ -4,7 +4,7 @@ This is the inexpensive discovery and first-screen stage of a two-stage job sear
 
 ## December 15, 2026 discovery priorities
 
-Review Ravensbreath Lab client opportunities first, then nonprofit and mission-oriented employment, then focused commercial remote roles. Priority labels reflect the source, not a verified legal classification. Each queue still gets all qualifying leads. Daily discovery runs at 9:30 a.m. Eastern through Claude. The private Actions summary includes a rolling seven-day Trello activity report by source. A project moving to Applied counts as a proposal. Explicit Won and Paid list or label events are counted separately. A missing event is not evidence of lost business.
+Review Ravensbreath Lab client opportunities first, then nonprofit and mission-oriented employment, then focused commercial remote roles. Sector is provisional. The crawler checks explicit employer type, Idealist posting type, employer name and source. Broad employment feeds default to the stricter commercial screen. Verify sector in Claude. Each queue still gets all qualifying leads. Daily discovery runs at 9:30 a.m. Eastern through Claude. The private Actions summary includes a rolling seven-day Trello activity report by source. A project moving to Applied counts as a proposal. Explicit Won and Paid list or label events are counted separately. A missing event is not evidence of lost business.
 
 - [CriticalWP](https://criticalwp.com/rfp/) and [The Bid Daily free RFPs](https://thebiddaily.com/category/digital-rfp-free/) supplement the procurement watchlist. Verify original documents and deadlines. Check recurring services, maintenance, fractional IT leadership, agency overflow, integrations, automation and scoped builds first.
 - The employer watchlist adds 51 Greenhouse and four Lever boards. Each is checked once per Eastern calendar day, with posting-level remote and role checks. Older active postings carry a verification note. The private report includes per-board failures.
@@ -12,9 +12,15 @@ Review Ravensbreath Lab client opportunities first, then nonprofit and mission-o
 - On policy change, eligible previously filtered titles from the last 30 days can be rechecked. Closed cards remain protected. Source feeds must rediscover listings whose original screening requires live document evidence.
 - For employment, include AI adoption, business systems, CRM, enterprise applications, implementation and technical delivery. Require concrete implementation evidence for generic solutions roles. Generic product and operations titles from broad commercial feeds are deprioritized by the title screen.
 
+### Commercial screening
+
+Commercial staff roles must reach **85/100**. The free first pass awards up to 45 points for a target specialty (35 for adjacent work, 15 for generic work), 20 for role responsibility, 20 for explicit remote work and 15 for qualifying listed pay. Generic technical project management cannot reach the threshold on pay and seniority alone. A direct specialty match with remote and responsibility signals can reach 85 with missing pay. The card flags that uncertainty. Hard exclusions take precedence. Claude reassesses independently against the full description and actual employer.
+
+The full-time salary range must reach $110,000 for commercial roles or $90,000 for nonprofit roles. Explicit part-time employment retains its exception. Hourly contracts must reach $50/hour. Fixed project budgets stay separate. The commercial cutoff does not apply to client projects or nonprofit roles.
+
 ## November 6 screening update
 
-The full-time salary floor remains **$90,000**, with the existing part-time exception and **$65/hour** contract floor. These changes add no AI/model calls. Claude remains the daily trigger and the separate deep-vet stage.
+The December rules above supersede the November pay thresholds. These changes add no AI/model calls. Claude remains the daily trigger and the separate deep-vet stage.
 
 Roles require both a lane noun and a relevant technical/operations domain. Technical project managers and Salesforce administrators remain eligible. Generic engineering, programming, specialist, EPC and construction titles no longer pass on a stray “operations” or “AI” match. Projects retain their separate web/app/integration rules.
 
@@ -30,7 +36,7 @@ Upwork email vetting and card creation belong to **Dot**, not this Python crawle
 
 > Keep Upwork email intake in Dot. Apply a cheap first-pass screen and use the same Trello queues and compact card format as the crawler; leave deeper fit analysis to the Claude project.
 >
-> - Reject hourly contracts when the posted maximum is below $65/hour. A $12–45/hour range fails; do not waive it because the budget might be negotiable. Keep annual salary, hourly rates and total project budgets separate. Full-time roles use a $90k floor, with the part-time employment exception. Never annualize a fixed project budget.
+> - Reject hourly contracts when the posted maximum is below $50/hour. A $12–45/hour range fails; do not waive it because the budget might be negotiable. Keep annual salary, hourly rates and total project budgets separate. Commercial full-time roles must reach $110k, nonprofit roles $90k. Part-time employment is exempt from these salary floors. Never annualize a fixed project budget.
 > - Require an identifiable hiring company/client; do not invent a name. Reject explicit non-US/non-USD, NJ-ineligible remote, hybrid/onsite requirements, and task-paid AI-training/benchmark gigs. Unknown pay or eligibility may reach Watching with a specific verification flag.
 > - Staff/ongoing positions go to Watching — Roles; bounded client deliverables go to Watching — Projects. Preserve RFP as a type where applicable. For Roles use the stricter domain-plus-lane-noun and Builder rules documented above; do not apply the generic developer/engineer exclusions to website/app projects.
 > - Flag “New/low-history client” only when the exposed account age is under 30 days AND spend is under $500. Flag “Crowded posting” at 50+ proposals. Flag “Full-time load; vet as a role” when a Project advertises more than 30 hours/week. Unknown client facts remain unknown, not zero.
@@ -61,8 +67,8 @@ The offline Upwork rate regression verifies the shared screening rule only; it i
 - Explicit hybrid/on-site listings are skipped. Any named non-US country in job-location/eligibility metadata, or explicit non-USD pay, is now excluded even if a remote label is present. Unknown currency/location remains flagged. US state abbreviations are not treated as country codes in free text.
 - Power Systems Engineer, Commercial Operations, Pricing, and Compliance Manager titles are excluded, as are titles containing Asia, India, EMEA, or LATAM (whole words).
 - Fetched, verified posting text and structured state eligibility are checked against **New Jersey (NJ)**. Explicit eligible-state lists omitting NJ, or exclusions naming NJ, are skipped. Partial lists and unparseable restrictions are flagged; office locations alone do not establish eligibility.
-- Skip annual salary ranges whose maximum is below **$90,000**, except explicitly part-time roles.
-- Contract/hourly listings must reach **$65/hour**; explicitly part-time employee roles retain the salary exception.
+- Skip annual salary ranges below the applicable $110,000 commercial or $90,000 nonprofit threshold, except explicitly part-time roles.
+- Contract/hourly listings must reach **$50/hour**; explicitly part-time employee roles retain the salary exception.
 - Missing salary, unclear remote eligibility, geographic restrictions, or ambiguous pay units are flagged for the Claude project instead of silently discarded.
 - Promising listings with missing employer, location, pay, or verified description get one free HTTP posting fetch. JSON-LD employer data overrides provisional board labels. Successful metadata is cached for seven days; blocked/empty reads for one day. Missing employers never produce unnamed cards.
 - Factual posting text is checked for explicit office requirements, excessive/regular required travel, California-only residency, local-candidate restrictions tied to known incompatible locations, and ownership of customer accounts/renewals. This is a narrow rules check, not a model evaluation of fit. Technical mentions such as hybrid cloud and adjacent customer-success teams do not reject a role.
@@ -70,12 +76,12 @@ The offline Upwork rate regression verifies the shared screening rule only; it i
 - Repeated US location suffixes are ignored in company/title duplicate checks; seniority and specialty distinctions remain. Multiple new cards at one employer receive a comparison flag at the end of the run.
 
 **Trello handoff**
-Cards in **Watching — Roles** and **Watching — Projects** say **First-pass lead — awaiting Claude deep vet**. They include employer, source link, listed location/pay, and specific facts to verify. They do not claim to be fully vetted, assign a suitability score, or invent salary recommendations or remote eligibility.
+Cards in **Watching — Roles** and **Watching — Projects** say **First-pass lead — awaiting Claude deep vet**. They include employer, source link, listed location/pay, and specific facts to verify. Commercial fit points are preliminary. Claude verifies salary, remote eligibility and overall suitability.
 
 **NTEN employment and client projects**
 One tool uses two review queues. **Roles** includes salaried, part-time and contract staff positions. **Projects** includes scoped client builds, fixed-price work and RFPs. A contract label alone does not make something a project. Type is recorded in the description. Website/web-app, integration, automation, internal-tool, database, and nonprofit-operations signals are screened locally; bare “development” is not a software signal. Employment relevance uses the title to avoid treating incidental CRM/website mentions in fundraising jobs as technical work. Project descriptions and attached PDF text can supply concrete scope signals.
 
-Both tracks use free, deterministic screening; the separate Claude project retains the deep vet. Annual employment uses the existing salary floor and part-time exception; hourly contracts use the existing $65 floor. Explicit **project budgets remain total project budgets**, and unknown periods remain unknown. Neither is converted into a salary or an invented hourly rate. Project scope, effort, pricing, references, and suitability remain for the separate deep vet.
+Both tracks use free, deterministic screening; the separate Claude project retains the deep vet. Annual employment uses the existing salary floor and part-time exception; hourly contracts use the $50 floor. Explicit **project budgets remain total project budgets**, and unknown periods remain unknown. Neither is converted into a salary or an invented hourly rate. Project scope, effort, pricing, references, and suitability remain for the separate deep vet.
 
 NTEN is checked at most once per Eastern calendar day, including failed attempts. Reruns reuse the snapshot stored in the existing private `alert_extractions.json`. Public pages and linked PDFs are fetched without AI, subject to each host's robots rules, crawl delay/request rate, a minimum one-second interval, and rate-limit deferral. Crawl failures appear in the run report instead of masquerading as zero matches.
 
@@ -98,10 +104,10 @@ Use the Gmail account already connected to this agent, sign in, and enable categ
 Exact notification menus depend on the account/site version. No passwords or API keys are needed by the agent for these sources. Single hiring-topic notifications use explicit company/client fields or direct statements of business ownership; replies and “for hire” ads are excluded. Unknown templates/digests retain original input in the private retry cache; missing client identity stays in review and never creates an unnamed card.
 
 **Claude deep-vet project update (paste into project instructions)**
-> Review Projects first, then nonprofit and mission-aligned roles, then focused commercial roles. Treat the crawler's metadata as preliminary evidence. For Roles, check the full JD, real employer, fully remote eligibility from New Jersey, responsibilities, and compensation ($90k annual floor except part-time employment; $65/hour contract floor). For Projects, assess Ravensbreath Lab's fit for websites/apps, integrations, automation, internal tools and databases; verify the actual client, remote delivery, scope, total budget versus effort, proposal deadline/time zone, references, vendor qualifications, submission requirements and every linked RFP/addendum. Keep annual salary, hourly rates and total project budgets distinct. Contract staff positions stay in Roles. Do not reopen archived passes. Project proposals and client follow-up are manual; job-email automation only manages Roles.
+> Review Projects first, then nonprofit and mission-aligned roles, then focused commercial roles. Treat the crawler's metadata as preliminary evidence. For Roles, check the full JD, real employer, fully remote eligibility from New Jersey, responsibilities, and compensation (commercial roles need 85/100 and $110k full-time, nonprofit discovery uses $90k, part-time employment is exempt and the hourly contract minimum is $50). For Projects, assess Ravensbreath Lab's fit for websites/apps, integrations, automation, internal tools and databases; verify the actual client, remote delivery, scope, total budget versus effort, proposal deadline/time zone, references, vendor qualifications, submission requirements and every linked RFP/addendum. Keep annual salary, hourly rates and total project budgets distinct. Contract staff positions stay in Roles. Do not reopen archived passes. Project proposals and client follow-up are manual; job-email automation only manages Roles.
 
 **Gmail pipeline tracking**
-Processes free listing alerts before checking status emails. It reuses Gmail search results for multiple roles at one company. For roles still in Watching, the sender, subject or snippet must indicate recruiting or application activity to trigger paid classification. A vague message may need manual review. Other active role stages retain the broader check. Project cards are excluded from both application-status scanning and reconciliation, including when moved to another list. Uses Claude to classify each email (interview invite, rejection, application confirmation) and moves Trello cards between pipeline stages automatically. Also reads job alert emails to extract basic listing metadata.
+Processes free listing alerts before checking status emails. It reuses Gmail search results for multiple roles at one company. For roles still in Watching or Holding, the sender, subject or snippet must indicate recruiting or application activity to trigger paid classification. A vague message may need manual review. Other active role stages retain the broader check. Project cards are excluded from both application-status scanning and reconciliation, including when moved to another list. Uses Claude to classify each email (interview invite, rejection, application confirmation) and moves Trello cards between pipeline stages automatically. Also reads job alert emails to extract basic listing metadata.
 
 **Pre-filtering**
 Deterministic title, location, pay and explicit-requirement checks screen discoveries without model calls. A separate Roles title gate prevents broad technical words from qualifying unrelated occupations. Models remain limited to existing email parsing/status tasks where needed.
@@ -218,7 +224,7 @@ The API spending ceiling remains **$0.75/day**, resetting at midnight America/Ne
 **Job screening and Idealist/Wellfound HTML parsing make no paid model calls.** The application-status classification and reconciliation features can still use the API. They retain their cached decisions and the same spending guard. LinkedIn and Built In use deterministic HTML parsing.
 
 - Parse job-card HTML directly, retaining title, employer, location, salary, and links.
-- Keep incomplete input for review; do not silently substitute an empty successful extraction.
+- Retain incomplete input for review. After 30 days, preserve it as historical input outside the active retry count.
 - Recover old Idealist backlog from saved metadata, current emails, or at most 20 free structured-data fetches per run.
 - Wellfound's public pages may block HTTP clients. First-pass leads can use email metadata; a full description is not required at this stage. Only job-card redirect links are followed, never unsubscribe or preference controls.
 - Deduplicate against every Trello list and archived passes before creating cards.
@@ -227,8 +233,10 @@ The API spending ceiling remains **$0.75/day**, resetting at midnight America/Ne
 
 | Setting | Default | Purpose |
 |---|---|---|
-| `annual_salary_floor` | 90000 | Reject full-time salary ranges entirely below this floor |
-| `contract_hourly_floor` | 65 | Minimum viable contract/hourly rate |
+| `annual_salary_floor` | 90000 | Nonprofit full-time salary floor |
+| `commercial_salary_floor` | 110000 | Commercial full-time salary floor |
+| `commercial_fit_floor` | 85 | Minimum preliminary commercial fit out of 100 |
+| `contract_hourly_floor` | 50 | Minimum viable contract/hourly rate |
 | `home_state` | NJ | Required state eligibility for explicitly restricted remote jobs |
 | `enable_wellfound_alerts` | true | Read existing Wellfound emails |
 | `enable_nten` | true | Daily NTEN source, with no model calls |

@@ -204,7 +204,7 @@ def display_pay(value):
     return pay + ({'year':'/yr', 'hour':'/hr'}.get(period, ' (period not specified)'))
 
 
-def screen_metadata(job, annual_floor=90000, contract_floor=65):
+def screen_metadata(job, annual_floor=90000, contract_floor=50):
     flags = []
     checks = {'title': 'Plausible first-pass match'}
     location = json.dumps(job['location']) if isinstance(job.get('location'), dict) else clean(job.get('location'))
@@ -213,6 +213,8 @@ def screen_metadata(job, annual_floor=90000, contract_floor=65):
     office = bool(re.search(r'\bhybrid\b|\bon[ -]?site\b|\bin[ -]person\b', lower))
     alternative = bool(re.search(r'(?:onsite|on-site|hybrid)\s+(?:or|/)\s+remote|remote\s+(?:or|/)\s+(?:onsite|on-site|hybrid)', lower))
     negated_office = bool(re.search(r'not (?:hybrid|on[ -]?site)|no (?:hybrid|on[ -]?site) requirement|hybrid optional', lower))
+    if re.search(r'(?:^|[\[(,|–—:\s-])(?:hybrid|on[- ]?site|in[- ]office|not remote)(?:$|[\]),|–—:]| only\b)', job.get('title',''), re.I):
+        return {'stage': 'first-pass', 'decision': 'skip', 'reason': 'Title requires hybrid/on-site work', 'flags': [], 'checks': checks}
     if (office and not alternative and not negated_office) or re.search(r'\bnot remote\b|\bno remote\b', lower):
         return {'stage': 'first-pass', 'decision': 'skip', 'reason': 'Listing explicitly requires hybrid/on-site work', 'flags': [], 'checks': checks}
     checks['remote'] = 'Listed as remote' if remote and not office else 'Needs verification'

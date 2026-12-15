@@ -100,7 +100,9 @@ CONFIG = {
 
     # First-stage metadata screen; deep vetting happens in the separate Claude project.
     "annual_salary_floor": 90000,
-    "contract_hourly_floor": 65,
+    "commercial_salary_floor": 110000,
+    "commercial_fit_floor": 85,
+    "contract_hourly_floor": 50,
     "home_state": "NJ",
     "enable_wellfound_alerts": True,
     "enable_nten": True,
@@ -352,10 +354,21 @@ def idealist_job(listing):
             "source": "Idealist (Gmail alert)"}
 
 
+def retire_old_inputs():
+    """Preserve out-of-window raw digests for audit without retrying expired listings."""
+    cutoff = (utcnow() - timedelta(days=30)).date().isoformat()
+    for value in alert_cache().values():
+        if (value.get("status") == "pending" and value.get("date") and value["date"][:10] < cutoff
+                and any(key in value for key in ("section", "body", "html", "payload"))):
+            value["status"] = "historical"
+
+
 def write_run_report():
     RUN_REPORT["finished"] = utcnow().isoformat()
     RUN_REPORT["api_usage"] = DailyBudget(CONFIG["api_usage_file"], CONFIG["daily_api_budget_usd"]).load()
+    retire_old_inputs()
     RUN_REPORT["pending_digest_extractions"] = sum(v.get("status") == "pending" for v in alert_cache().values())
+    RUN_REPORT["historical_digest_inputs"] = sum(v.get("status") == "historical" for v in alert_cache().values())
     atomic_json(CONFIG["api_usage_file"], RUN_REPORT["api_usage"])
     atomic_json(CONFIG["alert_extractions_file"], alert_cache())
     RUN_REPORT["status"] = run_status(RUN_REPORT)
@@ -384,6 +397,21 @@ def write_run_report():
             output.write("\n".join(summary) + "\n")
 
 
+def annual_floor(job):
+    return CONFIG["commercial_salary_floor" if engagement.commercial_role(job) else "annual_salary_floor"]
+
+
+def apply_commercial_fit(job, result):
+    if result["decision"] != "pass" or not engagement.commercial_role(job):
+        return
+    score, points = role_screen.commercial_fit(job, annual_floor(job), CONFIG["contract_hourly_floor"])
+    result.update(commercial_fit=score, fit_points=points)
+    if score < CONFIG["commercial_fit_floor"]:
+        result.update(decision="skip", reason=f"Commercial first-pass fit {score}/100 below {CONFIG['commercial_fit_floor']}")
+    else:
+        result["flags"].append("Confirm employer sector, remote eligibility from NJ and compensation in the deep vet")
+
+
 def process_job(job, seen, existing_cards, watching_list_id):
     """One delivery/retry contract shared by crawlers and every email source."""
     job["engagement_track"] = engagement.track(job)
@@ -402,10 +430,10 @@ def process_job(job, seen, existing_cards, watching_list_id):
         save_seen_jobs(seen)
         return report_outcome(job, status, reason)
 
-    if job.get("source") in {"LinkedIn (Gmail alert)", "Built In (Gmail alert)", "We Work Remotely"} and engagement.track(job) == "Roles":
+    if engagement.commercial_role(job) and job.get("source") in {"LinkedIn (Gmail alert)", "Built In (Gmail alert)", "We Work Remotely"}:
         if not role_screen.commercial_match(job.get("title", "")):
             return finish("filtered", "No focused practice in commercial alert")
-        if job.get("company", "").casefold() in {"ladders", "swooped", "jobright.ai", "jobs via dice", "talentify.io", "jobgether", "tieentrepreneur", "lensa"}:
+        if job.get("company", "").casefold() in {"ladders", "swooped", "jobright.ai", "jobs via dice", "talentify.io", "jobgether", "talenthop", "remote hunter", "tieentrepreneur", "lensa"}:
             return finish("filtered", "Syndicator instead of identified employer")
     if (job.get("source") == "NTEN" or job.get("direct_board") or job.get("source") in additional_sources.FEEDS
             or job.get("source") in community_alerts.SOURCES or engagement.track(job) == "Projects"):
@@ -425,7 +453,7 @@ def process_job(job, seen, existing_cards, watching_list_id):
         return finish("filtered", reason)
     if not title_is_plausible(job):
         return finish("filtered", "Title does not indicate an IT, technical project, AI, or adjacent operations role")
-    result = screen_metadata(job, CONFIG["annual_salary_floor"], CONFIG["contract_hourly_floor"])
+    result = screen_metadata(job, annual_floor(job), CONFIG["contract_hourly_floor"])
     if result["decision"] == "skip":
         return finish("filtered", result["reason"], result)
     recover_first_pass_metadata(job)
@@ -440,13 +468,16 @@ def process_job(job, seen, existing_cards, watching_list_id):
         return finish("needs_review", "Employer name unavailable; no unnamed Trello card created")
     if not pre_filter({**job, "description": ""})[0] or not title_is_plausible(job):
         return finish("filtered", "Recovered listing metadata does not match first-pass title/employer filters")
-    result = screen_metadata(job, CONFIG["annual_salary_floor"], CONFIG["contract_hourly_floor"])
+    result = screen_metadata(job, annual_floor(job), CONFIG["contract_hourly_floor"])
     if result["decision"] == "skip":
         return finish("filtered", result["reason"], result)
     role_reason, builder_flags = role_screen.screen(job)
     if role_reason:
         return finish("filtered", role_reason, result)
     result["flags"].extend(builder_flags)
+    apply_commercial_fit(job, result)
+    if result["decision"] == "skip":
+        return finish("filtered", result["reason"], result)
     state_reason, state_flag = state_eligibility(
         job.get("description", "") if job.get("description_verified") else "",
         job.get("location", ""), CONFIG["home_state"])
@@ -490,12 +521,12 @@ def process_opportunity_job(job, seen, existing_cards, watching_list_id, finish)
     if job.get("source") == "NTEN" and job["source_opportunity_type"] not in CONFIG["nten_opportunity_types"]:
         return finish("filtered", "NTEN opportunity type disabled")
     if not known_company(job.get("company")):
-        early = screen_metadata(job, CONFIG["annual_salary_floor"], CONFIG["contract_hourly_floor"])
+        early = screen_metadata(job, annual_floor(job), CONFIG["contract_hourly_floor"])
         if early["decision"] == "skip" and job.get("compensation_unit") not in {"project", "unknown"}:
             return finish("filtered", early["reason"], early)
         return finish("needs_review", "Employer/client unavailable; no unnamed card created")
     job["opportunity_type"] = engagement.opportunity_type(job)
-    result = nten_source.screen(job, CONFIG["annual_salary_floor"],
+    result = nten_source.screen(job, annual_floor(job),
                                 CONFIG["contract_hourly_floor"], CONFIG["home_state"])
     if additional_sources.expired(job):
         result.update(decision="skip", reason="Explicit listing/proposal deadline has passed")
@@ -515,6 +546,7 @@ def process_opportunity_job(job, seen, existing_cards, watching_list_id, finish)
         result["flags"].extend(builder_flags)
         if role_reason:
             result.update(decision="skip", reason=role_reason)
+    apply_commercial_fit(job, result)
     match = find_duplicate(job, existing_cards, clean_company_name)
     previous = seen.get(posting_key(job), {})
     changed = bool(previous.get("source_fingerprint") and
@@ -664,6 +696,9 @@ def build_first_pass_card_description(job, result):
                  "Use the Claude project to check the full job description, employer website, "
                  "remote/geographic eligibility, responsibilities, compensation and overall fit.")
     identity = (f"\n**Lane:** {job['lane']}" if job.get("lane") else "")
+    if "commercial_fit" in result:
+        breakdown = ", ".join(f"{k} {v}" for k, v in result["fit_points"].items())
+        identity += f"\n**Commercial first-pass fit:** {result['commercial_fit']}/100 ({breakdown})"
     if job.get("builder_signals"):
         identity += "\n**Builder signals:** " + ", ".join(job["builder_signals"])
     if job.get("employer_url"):
@@ -2237,6 +2272,7 @@ def append_turnaround_note(card_id, applied_date, rejected_date):
 
 def discover_mail(service, list_map):
     """Finish free discovery before spending time or budget on individual status checks."""
+    retire_old_inputs()
     seen = load_seen_jobs()
     destinations = review_destinations(list_map)
     if not destinations:
@@ -2311,7 +2347,7 @@ def run_gmail_scan():
                 e['id']: e for e in matches if not digest_sources.is_alert(e)
             }
         emails = list(company_inbox[company.casefold()].values())
-        if card.get("idList") in {list_map.get(engagement.ROLES), list_map.get("Watching")} and card.get("idList"):
+        if card.get("idList") in {list_map.get(engagement.ROLES), list_map.get("Watching"), list_map.get(CONFIG["trello_lists"]["holding"])} and card.get("idList"):
             emails = [email for email in emails if digest_sources.status_signal(email)]
         if not emails:
             continue
@@ -2910,9 +2946,17 @@ def recent_rechecks(seen, now):
             continue
         title = entry.get('title', '')
         candidate = {k:entry.get(k) or '' for k in ('title','url','company','location','salary','employment_type','source')}
-        if not (role_screen.focused(title) or engagement.service_signal(candidate)):
-            continue
-        if not re.search(r'title|domain|technical|software', entry.get('reason',''), re.I):
+        if "65/hour" in entry.get("reason", ""):
+            from first_pass import posted_pay
+            upper, unit, currency, _ = posted_pay(candidate["salary"])
+            if unit != "hour" or currency != "USD" or not upper or upper < CONFIG["contract_hourly_floor"]:
+                continue
+            if not ("/consultant-job/" in candidate["url"] or re.search(
+                    r"\b(?:contract|freelance|1099)\b", title + " " + candidate["employment_type"], re.I)):
+                continue
+        elif (entry.get("policy_version") == "2026-12-discovery-v1"
+              or not (role_screen.focused(title) or engagement.service_signal(candidate))
+              or not re.search(r'title|domain|technical|software', entry.get('reason',''), re.I)):
             continue
         candidate['recheck_date'] = entry['date'][:10]
         candidate['description'] = ''

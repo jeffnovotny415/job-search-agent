@@ -151,7 +151,7 @@ class Discovery(TestCase):
         for title in ['WordPress Website Maintenance & CRM Integrations','Fractional CTO','White-label web development']:
             self.assertEqual(engagement.priority(job(title=title, employment_type='Contract')),0)
         self.assertEqual(engagement.track(job(title='Website maintenance',employment_type='Full-time contract')), 'Roles')
-        self.assertLess(engagement.priority(job(source='NTEN')), engagement.priority(job(source='LinkedIn (Gmail alert)')))
+        self.assertLess(engagement.priority(job(source='NTEN')), engagement.priority(job(source='LinkedIn (Gmail alert)',company='Example Corp')))
         self.assertEqual(n.screen(job(title='WordPress translator', opportunity_type='RFP'))['decision'],'skip')
 
     def test_procurement_deadline_and_original_document(self):
@@ -171,6 +171,58 @@ class Discovery(TestCase):
         sources.read_solicitation(b'<main>Proposal deadline: December 28, 2026<p>Budget for this project is $50,000-$75,000.</p><a href="/addendum.pdf">Amendment</a><a href="/menu.pdf">Menu</a></main>',doc,project)
         self.assertIn('$75,000',sources.listed_pay(doc['text']))
         self.assertEqual([d['url'] for d in project['documents']], ['https://example.org/rfp','https://example.org/addendum.pdf'])
+
+    def test_commercial_qualifying_range_missing_salary_and_generic_titles(self):
+        for source in ['Greenhouse','Lever','LinkedIn (Gmail alert)','Built In (Gmail alert)','Wellfound (Gmail alert)','We Work Remotely']:
+            role = job(company='Studio Corp',source=source,title='Business Systems Analyst')
+            self.assertEqual(agent.annual_floor(role),110000)
+            for pay,expected in [('$109k','skip'),('$95k-$110k','pass'),('Not listed','pass')]:
+                candidate = dict(role,salary=pay)
+                result = agent.screen_metadata(candidate,agent.annual_floor(candidate))
+                agent.apply_commercial_fit(candidate,result)
+                self.assertEqual(result['decision'],expected)
+                if pay == 'Not listed':
+                    self.assertEqual(result['commercial_fit'],85)
+                    self.assertIn('85/100',agent.build_first_pass_card_description(candidate,result))
+            for title in ['Technical Program Manager','IT Project Manager','Technical Program Manager, AI']:
+                candidate = dict(role,title=title,salary='$200k')
+                self.assertLess(role_screen.commercial_fit(candidate,110000,50)[0],85)
+            self.assertGreaterEqual(role_screen.commercial_fit(dict(role,title='Technical Program Manager, Internal Systems'),110000,50)[0],85)
+
+    def test_salary_exceptions_and_priority(self):
+        role = job(company='Company',source='Greenhouse',salary='$95k')
+        for change in [dict(mission_board=True),dict(sector='nonprofit'),dict(source='NTEN'),
+                       dict(url='https://www.idealist.org/en/nonprofit-job/100')]:
+            candidate = dict(role,**change)
+            self.assertEqual(agent.annual_floor(candidate),90000)
+            result = agent.screen_metadata(candidate,agent.annual_floor(candidate))
+            agent.apply_commercial_fit(candidate,result)
+            self.assertNotIn('commercial_fit',result)
+            self.assertEqual(result['decision'],'pass')
+        self.assertEqual(agent.annual_floor(dict(role,source='Idealist (Gmail alert)',url='https://www.idealist.org/en/business-job/100')),110000)
+        for pay,kind,expected in [('$35k','Part-time','pass'),('$49/hr','Contract','skip'),('$45-50/hr','Contract','pass')]:
+            candidate = dict(role,salary=pay,employment_type=kind)
+            result = agent.screen_metadata(candidate,agent.annual_floor(candidate),agent.CONFIG['contract_hourly_floor'])
+            agent.apply_commercial_fit(candidate,result)
+            self.assertEqual(result['decision'],expected)
+        self.assertFalse(engagement.commercial_role(dict(role,opportunity_type='RFP')))
+        self.assertEqual(agent.screen_metadata(dict(role,title='IT Director (Hybrid)'))['decision'],'skip')
+
+    def test_dormant_alerts_are_retained_outside_retry_budget(self):
+        old = (q.utcnow()-timedelta(days=35)).isoformat()
+        cache = {'old':dict(date=old,status='pending',html='retained'),
+                 'new':dict(date=q.utcnow().isoformat(),status='pending',html='active')}
+        with patch.object(agent,'_ALERT_CACHE',cache):
+            agent.retire_old_inputs()
+        self.assertEqual(cache['old']['html'],'retained')
+        self.assertEqual(cache['old']['status'],'historical')
+        self.assertEqual(cache['new']['status'],'pending')
+
+    def test_previous_contract_range_rechecked(self):
+        role = job(company='Co',source='Idealist (Gmail alert)',salary='$45–55/hour',employment_type='Contract',
+                   status='filtered',date=q.utcnow().isoformat(),reason='Contract rate tops out below $65/hour')
+        self.assertEqual(len(list(agent.recent_rechecks({'1':role},q.utcnow()))),1)
+        self.assertFalse(list(agent.recent_rechecks({'1':dict(role,salary='$49/hr')},q.utcnow())))
 
     def test_direct_boards_and_states(self):
         row = dict(title='AI Adoption Manager', company_name='Acme', absolute_url='https://jobs.example/1', location={'name':'Remote US'})
