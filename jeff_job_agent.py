@@ -369,6 +369,11 @@ def write_run_report():
     summary += ["", f"Pending retry or review: {len(pending)}. See the private run-report artifact."]
     summary += ["", "### Sources"]
     summary += [f"- {name}: {data}" for name, data in RUN_REPORT["sources"].items()]
+    unverified = [j for j in RUN_REPORT["jobs"] if j["outcome"] == "needs_review"
+                  and j["source"] in community_alerts.SOURCES and j["url"]]
+    if unverified:
+        summary += ["", "### Community requests missing a verified client name"]
+        summary += [f"- {j['source']} · <{j['url']}>" for j in unverified]
     summary += ["", "### Warnings"] + [f"- {warning}" for warning in RUN_REPORT["warnings"]]
     summary += ["", "### Errors"] + [f"- {error}" for error in RUN_REPORT.get("errors", [])]
     log.info("Run status: %s", RUN_REPORT["status"])
@@ -696,7 +701,7 @@ This card passed a basic metadata screen; it has not received a full suitability
 # never a fit — skip Claude entirely
 TITLE_BLOCKLIST = [
     "power systems engineer", "commercial operations", "pricing", "compliance manager",
-    "asia", "india", "emea", "latam", "apac", "latin america",
+    "asia", "india", "emea", "latam", "apac", "latin america", "eu", "europe",
     "sales", "account executive", "account manager", "business development",
     "revenue", "customer success", "client success", "gtm", "go-to-market", "commercial lending", "renewals", "marketing", "recruiter",
     "recruiting", "talent acquisition", "finance", "accounting", "payroll",
@@ -2230,6 +2235,26 @@ def append_turnaround_note(card_id, applied_date, rejected_date):
         log.error(f"    Failed to append turnaround note: {e}")
 
 
+def discover_mail(service, list_map):
+    """Finish free discovery before spending time or budget on individual status checks."""
+    seen = load_seen_jobs()
+    destinations = review_destinations(list_map)
+    if not destinations:
+        raise RuntimeError("Watching list is missing")
+    cards = get_cards_for_duplicate_check(list_map)
+    if CONFIG["enable_community_alerts"]:
+        run_community_alerts(service, seen, cards, destinations)
+    run_gmail_scan_idealist(service, seen, list_map, destinations, cards)
+    if CONFIG["enable_wellfound_alerts"]:
+        run_metadata_alerts(service, "Wellfound", seen, cards, destinations)
+    if CONFIG["enable_linkedin_alerts"]:
+        run_gmail_scan_linkedin(service, seen, list_map, destinations, cards)
+    if CONFIG["enable_builtin_alerts"]:
+        run_gmail_scan_builtin(service, seen, list_map, destinations, cards)
+    if not _COLLECT_JOBS:
+        save_seen_jobs(seen)
+
+
 def run_gmail_scan():
     """
     Scans Gmail for job application status updates and moves
@@ -2245,6 +2270,7 @@ def run_gmail_scan():
 
     list_map = get_trello_lists()
     active_cards = get_all_active_cards(list_map)
+    discover_mail(service, list_map)
 
     if not active_cards:
         log.info("No active Trello cards; continuing alert discovery.")
@@ -2260,6 +2286,7 @@ def run_gmail_scan():
     seen_emails = load_seen_emails()
     log.info(f"Seen emails cache: {len(seen_emails)} entries")
 
+    company_inbox = {}
     for card in active_cards:
         # Extract company name from card title (format: "Company — Role")
         card_name = card["name"]
@@ -2276,16 +2303,16 @@ def run_gmail_scan():
         domain_query = f'from:(*{company.lower().replace(" ", "*")}*) newer_than:{lookback}d'
         content_query = f'"{company}" newer_than:{lookback}d'
 
-        emails = search_gmail(service, domain_query, max_results=8)
-        content_emails = search_gmail(service, content_query, max_results=8)
-
-        # Merge and deduplicate by message ID
-        seen_ids = {e['id'] for e in emails}
-        for e in content_emails:
-            if e['id'] not in seen_ids:
-                emails.append(e)
-                seen_ids.add(e['id'])
-
+        # Reuse the same Gmail results across roles at this employer.
+        if company.casefold() not in company_inbox:
+            matches = search_gmail(service, domain_query, max_results=8)
+            matches += search_gmail(service, content_query, max_results=8)
+            company_inbox[company.casefold()] = {
+                e['id']: e for e in matches if not digest_sources.is_alert(e)
+            }
+        emails = list(company_inbox[company.casefold()].values())
+        if card.get("idList") in {list_map.get(engagement.ROLES), list_map.get("Watching")} and card.get("idList"):
+            emails = [email for email in emails if digest_sources.status_signal(email)]
         if not emails:
             continue
 
@@ -2402,49 +2429,6 @@ def run_gmail_scan():
         f"moved {moved} cards, skipped {skipped_cached} cached emails."
     )
 
-    # ── Idealist job alert emails ──
-    # Parse any Idealist alert emails and create Trello cards for new matches
-    seen = load_seen_jobs()
-    watching_list_id = review_destinations(list_map)
-    if watching_list_id:
-        # Fetched once and shared across all three alert sources below so a
-        # repost that shows up in, say, both LinkedIn and Built In on the
-        # same day is only ever created as one card.
-        existing_cards = get_cards_for_duplicate_check(list_map)
-
-        idealist_cards = run_gmail_scan_idealist(service, seen, list_map, watching_list_id, existing_cards)
-        if not _COLLECT_JOBS:
-            save_seen_jobs(seen)
-        if idealist_cards:
-            log.info(f"  {idealist_cards} new Idealist card(s) added to Watching")
-
-        if CONFIG["enable_wellfound_alerts"]:
-            run_metadata_alerts(service, "Wellfound", seen, existing_cards, watching_list_id)
-        if CONFIG["enable_community_alerts"]:
-            run_community_alerts(service, seen, existing_cards, watching_list_id)
-        if not _COLLECT_JOBS:
-            save_seen_jobs(seen)
-
-        if CONFIG["enable_linkedin_alerts"]:
-            linkedin_cards = run_gmail_scan_linkedin(service, seen, list_map, watching_list_id, existing_cards)
-            if not _COLLECT_JOBS:
-                save_seen_jobs(seen)
-            if linkedin_cards:
-                log.info(f"  {linkedin_cards} new LinkedIn card(s) added to Watching")
-        else:
-            log.info("  LinkedIn alert scan disabled (CONFIG['enable_linkedin_alerts'] = False) — skipping")
-
-        if CONFIG["enable_builtin_alerts"]:
-            builtin_cards = run_gmail_scan_builtin(service, seen, list_map, watching_list_id, existing_cards)
-            if not _COLLECT_JOBS:
-                save_seen_jobs(seen)
-            if builtin_cards:
-                log.info(f"  {builtin_cards} new Built In card(s) added to Watching")
-        else:
-            log.info("  Built In alert scan disabled (CONFIG['enable_builtin_alerts'] = False) — skipping")
-    else:
-        raise RuntimeError("Watching list is missing")
-
     # ── Gmail-Trello reconciliation ──
     # Catches threads the per-company scan above misses entirely (it only
     # searches from existing card names outward)
@@ -2490,6 +2474,8 @@ def run_gmail_trello_reconciliation(service, list_map):
     corrected = 0
 
     for email in emails:
+        if digest_sources.is_alert(email):
+            continue
         if email["id"] in seen_reconciliation and not seen_reconciliation[email["id"]].get("failed"):
             continue
         scanned += 1
@@ -2734,8 +2720,9 @@ def resolve_wellfound_job_link(job):
 
 
 def run_community_alerts(service, seen, existing_cards, destinations):
-    for source, (host, _) in community_alerts.SOURCES.items():
-        emails = search_gmail(service, f'from:({host}) newer_than:{CONFIG["gmail_lookback_days"]}d', max_results=30)
+    collected = []
+    for source in community_alerts.SOURCES:
+        emails = search_gmail(service, f'{community_alerts.sender_query(source)} newer_than:{CONFIG["gmail_lookback_days"]}d', max_results=30)
         current = {"community-v1:" + source + ":" + mail["id"] for mail in emails}
         emails += [{"id": "pending", "cache_key": key} for key, value in list(alert_cache().items())
                    if value.get("status") == "pending" and value.get("alert_source") == source and key not in current]
@@ -2766,7 +2753,19 @@ def run_community_alerts(service, seen, existing_cards, destinations):
                 continue
             for job in jobs:
                 state["listings"] += 1
-                process_job(dict(job), seen, existing_cards, destinations)
+                collected.append(dict(job))
+    # Prefer the more complete copy, or an already delivered listing from an earlier run.
+    primary = []
+    for job in sorted(collected, key=lambda j: (seen.get(posting_key(j), {}).get('status') != 'created',
+                                               j['location'] == 'Not specified', j['salary'] == 'Not listed')):
+        if any(community_alerts.same_brief(job, other) for other in primary):
+            RUN_REPORT['sources'][job['source']].setdefault('cross_posts', 0)
+            RUN_REPORT['sources'][job['source']]['cross_posts'] += 1
+            continue
+        primary.append(job)
+        process_job(job, seen, existing_cards, destinations)
+    if _COLLECT_JOBS:
+        flush_job_queue(fresh_only=True)
 
 
 def run_metadata_alerts(service, source, seen, existing_cards, watching_list_id):
@@ -2833,10 +2832,12 @@ def run_metadata_alerts(service, source, seen, existing_cards, watching_list_id)
                 resolve_wellfound_job_link(job)
             collected[posting_key(job)] = job
             created += process_job(dict(job), seen, existing_cards, watching_list_id) == "created"
-        if jobs and "listings" in alert_cache().get(key, {}):
+        if source == "Wellfound" and jobs and "listings" in alert_cache().get(key, {}):
+            # Persist any resolved email redirect. Other sources were cached at extraction.
             store_extraction(key, jobs)
-        if _COLLECT_JOBS:
-            flush_job_queue(fresh_only=True)
+    if _COLLECT_JOBS:
+        # One duplicate check per source, not a full Trello board read after every message.
+        flush_job_queue(fresh_only=True)
     RUN_REPORT["sources"][source + " email"]["listings"] = len(collected)
     if source == "Idealist":
         recover_legacy_alerts(collected, seen, existing_cards, watching_list_id)

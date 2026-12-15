@@ -153,6 +153,7 @@ def proposal_evidence(text):
     lines = [clean(line) for line in text.splitlines() if clean(line)]
     patterns = {
         'Deadlines / dates': r'proposal (?:submission )?deadline|proposals?.{0,30}(?:due|accepted)|applications?.{0,30}due|submit.{0,60}\bby\b|no (?:new|additional) inquiries',
+        'Vendor eligibility': r'(?:vendors?|bidders?|proposers?|contractors?|respondents?) (?:must|shall|are required)|minimum qualifications?|mandatory experience',
         'Proposal requirements': r'references?|submit|submission|proposal (?:must|should|requirements)|portfolio|bios?\b|itemized|cost proposal|insurance|eligibility|vendor qualifications',
     }
     evidence = {}
@@ -164,6 +165,8 @@ def proposal_evidence(text):
                 snippet = clean(' '.join(lines[index:index + 3]))[:400]
                 if snippet not in snippets:
                     snippets.append(snippet)
+        if label == 'Deadlines / dates':
+            snippets.sort(key=lambda s: not bool(re.search(r'\d[:.]\d\d\s*(?:am|pm)|\d+\s*(?:am|pm)\b', s, re.I)))
         if label == 'Proposal requirements':
             snippets.sort(key=lambda s: (not bool(re.search(r'references?|must include|subject line', s, re.I)),
                                          not bool(re.search(r'required|must|submit', s, re.I))))
@@ -251,6 +254,8 @@ def card_details(job, result):
              f"**Compensation unit:** {job.get('compensation_unit', 'unknown')} (as listed)",
              f"**Posted:** {job.get('posted_date', 'Not specified')}",
              f"**Relevant work:** {', '.join(result.get('skills', [])) or 'Needs verification'}"]
+    if job.get('expires_at') and track(job) == 'Projects':
+        lines.append(f"**Proposal deadline:** {job['expires_at']} — verify time zone and addenda")
     if job.get('location_info'):
         lines.append(f"**Additional location info:** {job['location_info']}")
     for label, snippets in job.get('proposal_evidence', {}).items():

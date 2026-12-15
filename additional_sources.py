@@ -51,7 +51,8 @@ def normalize(job):
     job['engagement_track'] = track(job)
     job['proposal_evidence'] = n.proposal_evidence(job.get('description', '') + '\n' + '\n'.join(d.get('text', '') for d in job.get('documents', []))) if job['engagement_track'] == 'Projects' else {}
     job['source_fingerprint'] = n.fingerprint(job)
-    job['metadata_source'] = 'Official source; deterministic extraction'
+    job['metadata_source'] = ('Procurement directory and available documents' if job['source'] in {'CriticalWP', 'The Bid Daily'}
+                              else 'Official source; deterministic extraction')
     job['description_verified'] = True
     return job
 
@@ -176,7 +177,7 @@ def parse_achievement(data, url):
 
 
 def expired(job, now=None):
-    today = (now or datetime.now(timezone.utc)).date()
+    today = (now or datetime.now(timezone.utc)).astimezone(ZoneInfo('America/New_York')).date()
     value = job.get('expires_at', '')
     if value:
         try:
@@ -224,7 +225,7 @@ def criticalwp(data):
         body = 'Proposal deadline: ' + deadline + '\n' + card.select_one('.blog-card-excerpt').get_text(' ', strip=True)
         location = card.select_one('.rfp-card-location').get_text(strip=True)
         jobs.append(rfp('CriticalWP', title, company, url, body, location, deadline,
-                        [{'url':url, 'label':'Official RFP'}]))
+                        [{'url':url, 'label':'Solicitation link from directory'}]))
     return jobs
 
 
@@ -255,6 +256,33 @@ def bid_daily(data, client, warnings):
         except Exception as exc:
             warnings.append('Free bid detail unavailable: ' + type(exc).__name__)
     return jobs
+
+
+def read_solicitation(content, doc, job):
+    """An official solicitation may be a PDF without a suffix or an HTML page with updates."""
+    if content.startswith(b'%PDF'):
+        doc['text'], partial = n.document_text(content)
+        doc['status'] = 'Partially extracted' if partial else 'Text extracted'
+        if partial:
+            job.setdefault('source_flags', []).append('Linked PDF partially read; verify complete document')
+        return
+    if re.search(r'\.pdf(?:$|\?)', doc['url'], re.I):
+        raise ValueError('Expected PDF')
+    soup = n.soup_for(content)
+    page = soup.select_one('.entry-content, main, article, [role="main"]')
+    if not page or not re.search(r'\b(?:RFP|proposal|solicitation|bid)\b', page.get_text(' ', strip=True), re.I):
+        raise ValueError('No public solicitation text')
+    doc['text'] = page.get_text('\n', strip=True)[:30000]
+    doc['status'] = 'Public page read — verify current terms'
+    for link in page.select('a[href]'):
+        target = urljoin(doc['url'], link['href'])
+        label = n.clean(link.get_text(' ', strip=True))
+        if len(job['documents']) >= 5:
+            break
+        if (urlsplit(target).scheme == 'https' and re.search(r'\.pdf(?:$|\?)', target, re.I)
+                and re.search(r'RFP|proposal|addend|solicitation|amendment', label + ' ' + urlsplit(target).path, re.I)
+                and not any(d['url'] == target for d in job['documents'])):
+            job['documents'].append({'url': target, 'label': label[:90] or 'Solicitation PDF'})
 
 
 def crawl(cache, save, client=None, now=None):
@@ -307,28 +335,24 @@ def crawl(cache, save, client=None, now=None):
                 for job in jobs:
                     previous_docs = {d['url']: d for d in prior_jobs.get(job['url'], {}).get('documents', [])}
                     for index, doc in enumerate(job.get('documents', [])):
-                        if not re.search(r'\.pdf(?:$|\?)', doc['url'], re.I):
+                        if source not in {'CriticalWP', 'The Bid Daily'} and not re.search(r'\.pdf(?:$|\?)', doc['url'], re.I):
                             continue  # Form-gated documents remain manual links.
                         try:
                             if index >= 5:
                                 raise ValueError('Document count limit')
                             content = client.get(doc['url'])
-                            if not content.startswith(b'%PDF'):
-                                raise ValueError('Not a PDF')
-                            doc['text'], partial = n.document_text(content)
-                            doc['status'] = 'Partially extracted' if partial else 'Text extracted'
-                            if partial:
-                                job.setdefault('source_flags', []).append('Linked PDF partially read; verify complete document')
+                            read_solicitation(content, doc, job)
                         except Exception as exc:
-                            warnings.append('Linked PDF unavailable: ' + type(exc).__name__)
+                            warnings.append('Linked solicitation unavailable: ' + type(exc).__name__)
                             prior = previous_docs.get(doc['url'], {})
                             if prior.get('text'):
                                 doc['text'] = prior['text']
                             doc['status'] = 'Read failed; previous text retained' if prior.get('text') else 'Read failed; verify manually'
-                    if job['salary'] == 'Not listed' and source in {'CriticalWP', 'The Bid Daily'}:
+                    if source in {'CriticalWP', 'The Bid Daily'}:
                         pay = listed_pay('\n'.join(doc.get('text','') for doc in job.get('documents', [])))
                         if pay != 'Not listed':
-                            job.update(salary=pay, compensation_unit='hour' if n.pay_unit(pay)=='hour' else 'project')
+                            unit = n.pay_unit(pay)
+                            job.update(salary=pay, compensation_unit=unit if unit in {'hour', 'year'} else 'project')
                     normalize(job)
             state['jobs'] = jobs
             review = [w for w in warnings if w.startswith('Review only:')]

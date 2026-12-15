@@ -1,9 +1,35 @@
 """First-pass digest links. Decode known destinations locally without following trackers."""
 import re
+from email.utils import parseaddr
 from urllib.parse import unquote, urlsplit
 
 from bs4 import BeautifulSoup
 from first_pass import clean
+
+
+def is_alert(email):
+    """Exclude automated listing notices from paid application-status checks."""
+    address = parseaddr(email.get('from') or '')[1].casefold()
+    domain = address.partition('@')[2]
+    subject = email.get('subject', '').casefold()
+    if domain in {'n8n.discoursemail.com', 'make.discoursemail.com'}:
+        return 'n8n community:' in subject or 'make community' in subject
+    return (address == 'jobalerts-noreply@linkedin.com'
+            or (address == 'jobs-noreply@linkedin.com' and ('similar' in subject or 'new job' in subject
+                 or 'jobs picked for you' in email.get('snippet','').casefold()))
+            or (address == 'noreply@builtin.com' and 'job matches' in subject)
+            or (domain in {'wellfound.com', 'hi.wellfound.com'} and 'new job' in subject)
+            or (domain in {'idealist.org', 'mail.idealist.org'} and 'new listings match' in subject)
+            or (domain in {'community.airtable.com', 'airtable.com'} and 'new topic' in subject))
+
+
+def status_signal(email):
+    """A Watching lead has no known application. Look for actual recruiting context."""
+    text = ' '.join(email.get(key) or '' for key in ('subject', 'snippet', 'from'))
+    return bool(re.search(r'\b(?:applied|application|applicant|applying|interview\w*|candidacy|candidate|'
+                          r'recruit\w*|hiring|position|next steps|screening|schedule a call|your resume|'
+                          r'moving forward|move forward|job offer|take[- ]home|assessment|greenhouse|lever|'
+                          r'ashbyhq|myworkday|applytojob|smartrecruiters)\b', text, re.I))
 
 
 def destination(url):

@@ -7,6 +7,8 @@ from digest_sources import parse_digest
 from first_pass import parse_wellfound_html
 from community_alerts import parse_alert
 import employer_boards as boards
+import community_alerts
+import digest_sources
 import engagement
 import additional_sources as sources
 import nten_source as n
@@ -48,12 +50,88 @@ class Discovery(TestCase):
         self.assertEqual(parse_alert(html.replace('Hiring','For hire'), 'Airtable community'), ([],True))
         self.assertFalse(parse_alert(html.replace('topic%2Fshow','unsubscribe'), 'Airtable community')[1])
 
+    def test_discourse_sources_and_cross_post_selection(self):
+        shared = ("We need an automation developer to build and maintain the workflows for each client "
+                  "we sign and provide email and voice integrations for the entire service team.")
+        make = '<p>I run Example Studio in Boston. ' + shared + '</p><a href="https://community.make.com/t/hire/81/1">Visit Topic</a>'
+        n8n = ('<div class="post-wrapper"><strong>Company:</strong> Example Studio, Boston, USA<br>'
+               '<strong>Location:</strong> Remote US<p>I run Example Studio. ' + shared + '</p></div>'
+               '<a href="https://community.n8n.io/t/jobs-category-guidelines-posting-and-applying/941">here</a>'
+               '<a href="https://community.n8n.io/t/hire/82/1?tracking=1">Visit Topic</a>')
+        a = parse_alert(make, 'Make community', '📣 Hiring: Make developer (packages to quote) — Make Community')[0][0]
+        b = parse_alert(n8n, 'n8n community', 'n8n Community: [HIRING] n8n developer (remote, freelance)')[0][0]
+        self.assertEqual(a['company'], 'Example Studio')
+        self.assertEqual(b['location'], 'Remote US')
+        self.assertEqual(b['url'], 'https://community.n8n.io/t/hire/82')
+        self.assertTrue(community_alerts.same_brief(a,b))
+        self.assertFalse(community_alerts.same_brief(a,dict(b,company='Another Studio')))
+        self.assertFalse(community_alerts.same_brief(a,dict(b,description='A new scope')))
+        self.assertIn('make.discoursemail.com', community_alerts.sender_query(a['source']))
+        self.assertIn('n8n.discoursemail.com', community_alerts.sender_query(b['source']))
+        cache = {'community-v1:' + j['source'] + ':mail': {'listings':[j]} for j in (a,b)}
+        with patch.object(agent,'search_gmail',return_value=[{'id':'mail'}]), patch.object(agent,'alert_cache',return_value=cache), \
+                patch.object(agent,'RUN_REPORT',{'sources':{}}), patch.object(agent,'process_job') as process, \
+                patch.object(agent.community_alerts,'SOURCES',{j['source']:community_alerts.SOURCES[j['source']] for j in (a,b)}):
+            agent.run_community_alerts(None, {}, [], {})
+            process.assert_called_once_with(b, {}, [], {})
+
+    def test_remote_discourse_does_not_erase_country(self):
+        html = '<p>**Company:** Example</p><p>**Location / time zone:** Remote, Poland (CET/CEST).</p><a href="https://community.n8n.io/t/role/82/1">Visit Topic</a>'
+        listing = parse_alert(html, 'n8n community', 'n8n Community: [Hiring] AI Implementation Specialist (remote, Poland)')[0][0]
+        self.assertIn('Poland', n.screen(listing)['reason'])
+        self.assertEqual(parse_alert(html, 'n8n community', 'n8n Community: For hire'), ([],True))
+
+    def test_paid_status_checks_skip_alerts_only(self):
+        for address,subject in [('jobs-noreply@linkedin.com','Similar jobs you may like'),
+                                ('noreply@builtin.com','Job Matches'),('notify@make.discoursemail.com','Hiring — Make Community')]:
+            self.assertTrue(digest_sources.is_alert({'from':f'Alerts <{address}>','subject':subject}))
+        for address in ['jobs-noreply@linkedin.com','recruiter@builtin.com','new@client.org']:
+            self.assertFalse(digest_sources.is_alert({'from':address,'subject':'Application for new position received'}))
+
+    def test_batch_digests_once_per_source(self):
+        cache = {'metadata-v1:LinkedIn:' + key: {'listings':[job(url='https://www.linkedin.com/jobs/view/' + key)]}
+                 for key in ('100','101')}
+        with patch.multiple(agent, _COLLECT_JOBS=True, _JOB_QUEUE={}, _ALERT_CACHE=cache,
+                RUN_REPORT={'sources':{}}, search_gmail=Mock(return_value=[{'id':'100'},{'id':'101'}])), \
+                patch.object(agent,'flush_job_queue') as flush, patch.object(agent,'store_extraction') as store:
+            agent.run_metadata_alerts(None,'LinkedIn',{},[],{})
+            self.assertEqual(len(agent._JOB_QUEUE),2)
+            flush.assert_called_once_with(fresh_only=True)
+            store.assert_not_called()
+
+    def test_new_leads_before_application_status(self):
+        order = []
+        active = [{'name':'Example — IT Director', 'idList':'w', 'id':'1'},
+                  {'name':'Example — IT Manager', 'idList':'w', 'id':'2'}]
+        messages = [{'id':'1', 'subject':'Weekly news from Example', 'date':''},
+                    {'id':'2', 'subject':'Application received', 'date':''}]
+        with patch.multiple(agent, get_gmail_service=Mock(), get_trello_lists=Mock(return_value={engagement.ROLES:'w'}),
+                get_all_active_cards=Mock(return_value=active), discover_mail=Mock(side_effect=lambda *_: order.append('mail')),
+                load_seen_emails=Mock(return_value={}), save_seen_emails=Mock(), run_gmail_trello_reconciliation=Mock(),
+                classify_email_with_claude=Mock(side_effect=lambda _,email,*args: order.append(email['id']))), \
+                patch.object(agent.time,'sleep'), patch.object(agent,'search_gmail',return_value=messages) as search:
+            agent.run_gmail_scan()
+        self.assertEqual(order,['mail','2','2'])
+        self.assertEqual(search.call_count,2)
+
+    def test_required_experience_is_visible(self):
+        evidence = n.proposal_evidence('Vendor must have delivered at least two public library websites.')
+        self.assertTrue(evidence['Vendor eligibility'])
+
+    def test_eastern_deadline(self):
+        self.assertFalse(sources.expired({'expires_at':'2026-12-15'},datetime(2026,12,16,3,tzinfo=timezone.utc)))
+        self.assertTrue(sources.expired({'expires_at':'2026-12-15'},datetime(2026,12,16,6,tzinfo=timezone.utc)))
+
     def test_wellfound_promoted_and_anonymous_links(self):
         card = '<table><tr><td>IT Manager<br>Org<br>/ 12 Employees<br>Remote | 3 years of exp<br><a href="https://links.wellfound.com/s/c/xx">View job</a></td></tr></table>'
         jobs, complete = parse_wellfound_html('found 1 new job' + card + card.replace('View job','Learn more').replace('Remote','Promoted<br>Remote'))
         self.assertTrue(complete)
         self.assertEqual(len(jobs), 2)
         self.assertFalse(parse_wellfound_html(card.replace('s/c/', 'settings/'))[0])
+
+    def test_eu_suffix_overrides_worldwide_feed(self):
+        self.assertFalse(agent.pre_filter(job(title='Lifecycle CRM Lead EU',location='Worldwide Remote'))[0])
+        self.assertTrue(agent.pre_filter(job(title='CRM Lead',location='Remote US'))[0])
 
     def test_titles_and_rechecks(self):
         for title in ['CRM and Information Director','Associate Director, Data Applications Remote',
@@ -84,8 +162,15 @@ class Discovery(TestCase):
         self.assertEqual(candidate['engagement_track'],'Projects')
         self.assertEqual(candidate['compensation_unit'],'project')
         self.assertEqual(candidate['documents'][0]['url'],candidate['url'])
-        self.assertTrue(sources.expired(candidate,datetime(2026,12,21,tzinfo=timezone.utc)))
+        self.assertTrue(sources.expired(candidate,datetime(2026,12,21,5,tzinfo=timezone.utc)))
         self.assertIn('2026-12-20',n.card_details(candidate,n.screen(candidate)))
+
+    def test_solicitation_html_addenda_and_budget(self):
+        doc = {'url':'https://example.org/rfp'}
+        project = {'documents':[doc]}
+        sources.read_solicitation(b'<main>Proposal deadline: December 28, 2026<p>Budget for this project is $50,000-$75,000.</p><a href="/addendum.pdf">Amendment</a><a href="/menu.pdf">Menu</a></main>',doc,project)
+        self.assertIn('$75,000',sources.listed_pay(doc['text']))
+        self.assertEqual([d['url'] for d in project['documents']], ['https://example.org/rfp','https://example.org/addendum.pdf'])
 
     def test_direct_boards_and_states(self):
         row = dict(title='AI Adoption Manager', company_name='Acme', absolute_url='https://jobs.example/1', location={'name':'Remote US'})

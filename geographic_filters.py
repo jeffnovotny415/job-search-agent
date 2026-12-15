@@ -14,7 +14,7 @@ COUNTRY_NAMES = {name for country in pycountry.countries if country.alpha_2 != '
 COUNTRY_NAMES.discard('Georgia')
 COUNTRY_NAMES.update({'UK', 'U.K.', 'England', 'Scotland', 'Wales', 'South Korea',
                       'North Korea', 'Russia', 'Vietnam', 'Taiwan', 'UAE',
-                      'Europe', 'Asia', 'EMEA', 'LATAM', 'APAC', 'Latin America'})
+                      'Europe', 'EU', 'Asia', 'EMEA', 'LATAM', 'APAC', 'Latin America'})
 COUNTRY_PATTERN = re.compile(r'(?<!\w)(?:' + '|'.join(re.escape(n) for n in sorted(COUNTRY_NAMES, key=len, reverse=True)) + r')(?!\w)', re.I)
 CURRENCY_PATTERN = re.compile(r'\b(?:' + '|'.join(c.alpha_3 for c in pycountry.currencies if c.alpha_3 != 'USD') + r')\b')
 STATE_NAMES = {s.name.lower(): s.code[3:] for s in pycountry.subdivisions.get(country_code='US')}

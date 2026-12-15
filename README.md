@@ -8,7 +8,7 @@ Review Ravensbreath Lab client opportunities first, then nonprofit and mission-o
 
 - [CriticalWP](https://criticalwp.com/rfp/) and [The Bid Daily free RFPs](https://thebiddaily.com/category/digital-rfp-free/) supplement the procurement watchlist. Verify original documents and deadlines. Check recurring services, maintenance, fractional IT leadership, agency overflow, integrations, automation and scoped builds first.
 - The employer watchlist adds 51 Greenhouse and four Lever boards. Each is checked once per Eastern calendar day, with posting-level remote and role checks. Older active postings carry a verification note. The private report includes per-board failures.
-- LinkedIn and Built In use existing email digests only. Wellfound supports both button formats. Airtable topic links are decoded locally. Contacts, unsolicited pitches and unnamed clients never become leads. Make and n8n still need actual alert samples for validation.
+- LinkedIn and Built In use existing email digests only. Wellfound supports both button formats. Airtable topic links are decoded locally. Contacts, unsolicited pitches and unnamed clients never become leads. Make and n8n support Discourse notices, with cross-post checks against the named client and shared project text. The private summary links to new community requests missing a verified client. Known job digests bypass paid application-status checks.
 - On policy change, eligible previously filtered titles from the last 30 days can be rechecked. Closed cards remain protected. Source feeds must rediscover listings whose original screening requires live document evidence.
 - For employment, include AI adoption, business systems, CRM, enterprise applications, implementation and technical delivery. Require concrete implementation evidence for generic solutions roles. Generic product and operations titles from broad commercial feeds are deprioritized by the title screen.
 
@@ -51,7 +51,7 @@ The offline Upwork rate regression verifies the shared screening rule only; it i
 - [We Work Remotely](https://weworkremotely.com/remote-job-rss-feed): official RSS, restricted to design, product, frontend, full-stack and sysadmin categories; each card attributes and links the source
 - [Recidiviz](https://www.recidiviz.org/careers): initial direct-employer watchlist entry, using its official public Greenhouse board
 - [Achievement First procurement](https://www.achievementfirst.org/category/partnerships/) and [National Trust RFPs](https://savingplaces.org/requests-for-proposals): small direct procurement watchlist
-- Make Hire Help, Airtable Jobs Board and n8n Jobs: **email notifications only**, pending subscriptions and validation against real account alerts
+- Make Hire Help, Airtable Jobs Board and n8n Jobs: **email notifications only**, tested with actual notifications from all three services
 - Idealist and Wellfound saved-search/recommendation emails in Gmail
 - LinkedIn and Built In job alerts in Gmail
 
@@ -86,7 +86,7 @@ Material changes to title, employer, location, compensation, opportunity type, s
 **Added-source limits and health**
 Each public adapter is attempted once per Eastern calendar day, with independent health reporting and private cached snapshots. Empty valid feeds count as successful checks; blocked/malformed sources are reported as failures. The same robots-aware, bounded HTTP client is used throughout. We Work Remotely's state field is preserved as a verification flag rather than assumed to be an applicant restriction. Explicit location/remote requirements in posting text still apply. No direct crawling of Make, Airtable or n8n is performed.
 
-The procurement watchlist checks current public indexes and captures proposal deadlines, references, submission excerpts and document links. Explicitly expired proposal dates are skipped; ambiguous dates remain flagged. Public PDF links use the same bounded extraction as NTEN; form-gated documents remain manual links, with no form submissions. This is a focused watchlist, not coverage of every government or nonprofit RFP. NJSTART, RFPDB and other account-based procurement sources are not enabled.
+The procurement watchlist checks current public indexes and captures proposal deadlines, references, submission excerpts and document links. Explicitly expired proposal dates are skipped; ambiguous dates remain flagged. CriticalWP and The Bid Daily check public solicitation pages for budgets and addenda, with up to five linked documents per listing. Public PDF links use the same bounded extraction as NTEN; form-gated documents remain manual links, with no form submissions. This is a focused watchlist, not coverage of every government or nonprofit RFP. NJSTART, RFPDB and other account-based procurement sources are not enabled.
 
 **Subscription setup (user action)**
 Use the Gmail account already connected to this agent, sign in, and enable category emails for new topics/posts only, with replies disabled where supported:
@@ -95,13 +95,13 @@ Use the Gmail account already connected to this agent, sign in, and enable categ
 - [Airtable — Jobs Board](https://community.airtable.com/jobs-board-16): subscribe to the category and select first/new posts only where available.
 - [n8n — Jobs](https://community.n8n.io/c/jobs/13): category notification control; choose “Watching First Post” if offered and ensure email delivery is enabled.
 
-Exact notification menus depend on the account/site version. No passwords or API keys are needed by the agent for these sources. Once a real alert arrives, verify the template. The initial parser accepts single hiring-topic notifications with explicit company/client fields; replies and “for hire” ads are excluded. Unknown templates/digests retain original input in the private retry cache; missing client identity stays in review and never creates an unnamed card. Until real alerts have been checked, these integrations are provisional, not verified end-to-end.
+Exact notification menus depend on the account/site version. No passwords or API keys are needed by the agent for these sources. Single hiring-topic notifications use explicit company/client fields or direct statements of business ownership; replies and “for hire” ads are excluded. Unknown templates/digests retain original input in the private retry cache; missing client identity stays in review and never creates an unnamed card.
 
 **Claude deep-vet project update (paste into project instructions)**
 > Review Projects first, then nonprofit and mission-aligned roles, then focused commercial roles. Treat the crawler's metadata as preliminary evidence. For Roles, check the full JD, real employer, fully remote eligibility from New Jersey, responsibilities, and compensation ($90k annual floor except part-time employment; $65/hour contract floor). For Projects, assess Ravensbreath Lab's fit for websites/apps, integrations, automation, internal tools and databases; verify the actual client, remote delivery, scope, total budget versus effort, proposal deadline/time zone, references, vendor qualifications, submission requirements and every linked RFP/addendum. Keep annual salary, hourly rates and total project budgets distinct. Contract staff positions stay in Roles. Do not reopen archived passes. Project proposals and client follow-up are manual; job-email automation only manages Roles.
 
 **Gmail pipeline tracking**
-Scans the inbox daily for emails from active role pipeline companies. Project cards are excluded from both application-status scanning and reconciliation, including when moved to another list. Uses Claude to classify each email (interview invite, rejection, application confirmation) and moves Trello cards between pipeline stages automatically. Also reads job alert emails to extract basic listing metadata.
+Processes free listing alerts before checking status emails. It reuses Gmail search results for multiple roles at one company. For roles still in Watching, the sender, subject or snippet must indicate recruiting or application activity to trigger paid classification. A vague message may need manual review. Other active role stages retain the broader check. Project cards are excluded from both application-status scanning and reconciliation, including when moved to another list. Uses Claude to classify each email (interview invite, rejection, application confirmation) and moves Trello cards between pipeline stages automatically. Also reads job alert emails to extract basic listing metadata.
 
 **Pre-filtering**
 Deterministic title, location, pay and explicit-requirement checks screen discoveries without model calls. A separate Roles title gate prevents broad technical words from qualifying unrelated occupations. Models remain limited to existing email parsing/status tasks where needed.
@@ -233,7 +233,7 @@ The API spending ceiling remains **$0.75/day**, resetting at midnight America/Ne
 | `enable_wellfound_alerts` | true | Read existing Wellfound emails |
 | `enable_nten` | true | Daily NTEN source, with no model calls |
 | `enable_additional_sources` | true | Official feeds, Recidiviz and focused procurement watchlist |
-| `enable_community_alerts` | true | Email-only intake, pending real notification validation |
+| `enable_community_alerts` | true | Email-only intake from Make, Airtable and n8n |
 | `nten_opportunity_types` | Employment, Contract, RFP | Optional type filter within the same feed |
 | `gmail_lookback_days` | 7 | Recent discovery/status emails |
 | `daily_api_budget_usd` | 0.75 | Cap remaining model-assisted status tracking |

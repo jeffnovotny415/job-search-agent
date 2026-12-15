@@ -6,13 +6,16 @@ PROJECTS = 'Watching — Projects'
 
 
 SERVICE = r'\b(?:websites?|web apps?|web development|web design|wordpress|drupal|woocommerce|integrations?|automation|airtable|n8n|zapier|workflows?|CRM|databases?|internal tools?|business applications?|AI implementation|IT advisory|technology leadership|CTO|CIO|technology director|IT director|IT management|systems? administration)\b'
-CLIENT_WORK = r'\b(?:subcontract(?:ing|or)?|white[- ]label|agency overflow|retainer|ongoing maintenance|website maintenance|website support|fractional|project[- ]based|one[- ]off|fixed[- ](?:price|fee)|migration project|implementation project|seeking (?:an? )?(?:agency|vendor))\b'
+CLIENT_WORK = r'\b(?:subcontract(?:ing|or)?|white[- ]label|agency overflow|retainer|ongoing maintenance|website maintenance|website support|packages to quote|build and maintain|fractional|project[- ]based|one[- ]off|fixed[- ](?:price|fee)|migration project|implementation project|seeking (?:an? )?(?:agency|vendor))\b'
 
 
 def service_signal(job):
     title = job.get('title', '')
     if re.search(SERVICE, title, re.I) and re.search(CLIENT_WORK, title, re.I):
         return True
+    if job.get('source') in {'Make community', 'n8n community', 'Airtable community'}:
+        if re.search(CLIENT_WORK, title + ' ' + job.get('description', ''), re.I):
+            return True
     if re.search(r'\b(?:freelance|contract(?:or)?|consultant)\b', title + ' ' + job.get('employment_type',''), re.I):
         return bool(re.search(SERVICE, title, re.I) and re.search(CLIENT_WORK, job.get('description',''), re.I))
     return False
