@@ -44,6 +44,9 @@ import engagement
 import role_screen
 import additional_sources
 import community_alerts
+import digest_sources
+import employer_boards
+import pipeline_report
 from geographic_filters import state_eligibility
 from first_pass import (screen_metadata, email_html, parse_idealist_html, parse_wellfound_html,
                         extract_listing_metadata, idealist_url, structured_value,
@@ -106,13 +109,9 @@ CONFIG = {
     "nten_opportunity_types": ["Employment", "Contract", "RFP"],
     "max_legacy_metadata_per_run": 20,
 
-    # Alert-email sources to scan for job listings. Idealist stays on;
-    # LinkedIn and Built In are switched off (2026-08) — their alerts
-    # weren't surfacing roles Jeff was interested in. The scan functions
-    # themselves (run_gmail_scan_linkedin, run_gmail_scan_builtin) are
-    # untouched — flip these back to True to turn a source back on.
-    "enable_linkedin_alerts": False,
-    "enable_builtin_alerts": False,
+    # Deterministic email-only intake. No paid per-listing calls.
+    "enable_linkedin_alerts": True,
+    "enable_builtin_alerts": True,
 
     # How many days back to scan Gmail for status updates
     "gmail_lookback_days": 7,
@@ -295,7 +294,7 @@ def candidate_priority(job, seen):
     if navigation_url(job.get("url")) or not pre_filter(job)[0]:
         tier = 0  # free cleanup should not wait behind paid work
     plausible = any(contains_term(job.get("title", ""), term) for term in TITLE_ALLOWLIST)
-    return (tier, not plausible, previous.get("retry_after", ""))
+    return (tier, engagement.priority(job), not plausible, previous.get("retry_after", ""))
 
 
 def flush_job_queue(fresh_only=False, first_scores_only=False):
@@ -373,6 +372,8 @@ def write_run_report():
     summary += ["", "### Warnings"] + [f"- {warning}" for warning in RUN_REPORT["warnings"]]
     summary += ["", "### Errors"] + [f"- {error}" for error in RUN_REPORT.get("errors", [])]
     log.info("Run status: %s", RUN_REPORT["status"])
+    if "weekly_activity" in RUN_REPORT:
+        summary.extend(pipeline_report.markdown(RUN_REPORT["weekly_activity"]))
     if os.getenv("GITHUB_STEP_SUMMARY"):
         with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as output:
             output.write("\n".join(summary) + "\n")
@@ -396,7 +397,12 @@ def process_job(job, seen, existing_cards, watching_list_id):
         save_seen_jobs(seen)
         return report_outcome(job, status, reason)
 
-    if (job.get("source") == "NTEN" or job.get("source") in additional_sources.FEEDS
+    if job.get("source") in {"LinkedIn (Gmail alert)", "Built In (Gmail alert)", "We Work Remotely"} and engagement.track(job) == "Roles":
+        if not role_screen.commercial_match(job.get("title", "")):
+            return finish("filtered", "No focused practice in commercial alert")
+        if job.get("company", "").casefold() in {"ladders", "swooped", "jobright.ai", "jobs via dice", "talentify.io", "jobgether", "tieentrepreneur", "lensa"}:
+            return finish("filtered", "Syndicator instead of identified employer")
+    if (job.get("source") == "NTEN" or job.get("direct_board") or job.get("source") in additional_sources.FEEDS
             or job.get("source") in community_alerts.SOURCES or engagement.track(job) == "Projects"):
         job.setdefault("opportunity_type", nten_source.opportunity_kind("", job.get("employment_type", "")))
         job.setdefault("compensation_unit", nten_source.pay_unit(job.get("salary", "")))
@@ -449,11 +455,15 @@ def process_job(job, seen, existing_cards, watching_list_id):
             return finish("filtered", "; ".join(exclusions), result)
         if re.search(r"\blocal candidates only\b", job.get("description", ""), re.I):
             result["flags"].append("Verify local-applicant restriction against your home location")
+    if job.get("source") in {"LinkedIn (Gmail alert)", "Built In (Gmail alert)"}:
+        result["flags"].append("Email listing only — confirm original employer, NJ eligibility and work arrangement")
     if job.get("company_source") == "URL slug (provisional)":
         result["flags"].append("Employer inferred from the board URL; verify the actual hiring organization")
     match = find_duplicate(job, existing_cards, clean_company_name)
     if match:
         return finish("duplicate", "Existing card found after metadata recovery", card_id=match["card_id"])
+    if job.get('recheck_date'):
+        result["flags"].append("Recovered from " + job['recheck_date'] + " — confirm still accepting applications")
     if job.get("link_needs_verification"):
         result["flags"].append("Alert link did not expose a direct job URL; locate the role by employer and title")
     record_decision(seen, job, "delivery_failed", "Delivery pending", result)
@@ -475,6 +485,9 @@ def process_opportunity_job(job, seen, existing_cards, watching_list_id, finish)
     if job.get("source") == "NTEN" and job["source_opportunity_type"] not in CONFIG["nten_opportunity_types"]:
         return finish("filtered", "NTEN opportunity type disabled")
     if not known_company(job.get("company")):
+        early = screen_metadata(job, CONFIG["annual_salary_floor"], CONFIG["contract_hourly_floor"])
+        if early["decision"] == "skip" and job.get("compensation_unit") not in {"project", "unknown"}:
+            return finish("filtered", early["reason"], early)
         return finish("needs_review", "Employer/client unavailable; no unnamed card created")
     job["opportunity_type"] = engagement.opportunity_type(job)
     result = nten_source.screen(job, CONFIG["annual_salary_floor"],
@@ -571,6 +584,8 @@ def recover_first_pass_metadata(job):
                    str(job.get("salary") or "").lower() in missing or
                    not job.get("description_verified") or not job.get("description") or
                    (job.get("source") == "FFWD Jobs" and not job.get("employer_url")))
+    if job.get("source") in {"LinkedIn (Gmail alert)", "Built In (Gmail alert)"}:
+        return  # Email-only sources. Never crawl their landing pages.
     if not needs_fetch or not canonical_url(job.get("url")):
         return
     # Do not follow an unresolved email redirect into a generic jobs feed.
@@ -650,6 +665,7 @@ def build_first_pass_card_description(job, result):
         identity += f"\n**Employer link:** {job['employer_url']}"
     return f"""**Stage:** First-pass lead — awaiting Claude deep vet
 **Track:** {engagement.track(job)}{identity}
+**Review priority:** {engagement.priority_label(job)}
 **Company:** {job['company']}
 **Source:** {job.get('source', 'Not specified')}
 **URL:** {job.get('url', 'Not provided')}
@@ -896,6 +912,8 @@ def pre_filter(job, allowed_title_terms=()):
             "software engineer", "software developer", "frontend engineer",
             "backend engineer", "full stack", "fullstack"}
 
+    if role_screen.focused(title) and re.search(r"\b(?:automation|workflows?|business systems?|CRM)\b", title, re.I):
+        allowed_title_terms = set(allowed_title_terms) | {"gtm", "go-to-market"}
     # Hard block on title — these are almost never a fit
     for term in TITLE_BLOCKLIST:
         if term not in allowed_title_terms and contains_term(title, term):
@@ -2744,6 +2762,8 @@ def run_community_alerts(service, seen, existing_cards, destinations):
                 except Exception as exc:
                     RUN_REPORT["warnings"].append(source + ": alert read failed: " + type(exc).__name__)
                     continue
+            if mail.get("cache_key") and cached.get("date", "")[:10] < (utcnow()-timedelta(days=30)).date().isoformat():
+                continue
             for job in jobs:
                 state["listings"] += 1
                 process_job(dict(job), seen, existing_cards, destinations)
@@ -2752,15 +2772,20 @@ def run_community_alerts(service, seen, existing_cards, destinations):
 def run_metadata_alerts(service, source, seen, existing_cards, watching_list_id):
     """Parse known email card markup without sending newsletters or JDs to Claude."""
     lookback = CONFIG["gmail_lookback_days"]
-    query = (f'from:(idealist.org) newer_than:{lookback}d' if source == "Idealist" else
-             f'from:(wellfound.com OR angel.co) subject:("New job" OR "New jobs") newer_than:{lookback}d')
-    emails = search_gmail(service, query, max_results=30)
+    query = {
+        "Idealist": "from:idealist.org",
+        "Wellfound": 'from:(wellfound.com OR angel.co) subject:("New job" OR "New jobs")',
+        "LinkedIn": "from:(jobalerts-noreply@linkedin.com OR jobs-noreply@linkedin.com)",
+        "Built In": 'from:builtin.com subject:"Job Matches"',
+    }[source] + f" newer_than:{lookback}d"
+    emails = search_gmail(service, query, max_results=100 if source in {"LinkedIn", "Built In"} else 30)
     current_keys = {f"metadata-v1:{source}:{email['id']}" for email in emails}
     emails += [{"id": "pending:" + key, "cache_key": key, "saved_html": value["html"]}
                for key, value in list(alert_cache().items())
                if value.get("status") == "pending" and value.get("alert_source") == source
                and value.get("html") and key not in current_keys]
-    parser = parse_idealist_html if source == "Idealist" else parse_wellfound_html
+    parser = {"Idealist": parse_idealist_html, "Wellfound": parse_wellfound_html}.get(
+        source, lambda html: digest_sources.parse_digest(html, source))
     RUN_REPORT["sources"][source + " email"] = {"emails": len(emails), "listings": 0}
     collected = {}
     created = 0
@@ -2781,9 +2806,17 @@ def run_metadata_alerts(service, source, seen, existing_cards, watching_list_id)
                     RUN_REPORT["warnings"].append(f"{source}: no HTML job cards; original input retained for review")
                     continue
                 jobs, complete = parser(html)
-                if not jobs and not re.search(r"new (?:results?|jobs)", BeautifulSoup(html, "html.parser").get_text(" ", strip=True), re.I):
+                if source in {"Idealist", "Wellfound"} and not jobs and not re.search(r"new (?:results?|jobs)", BeautifulSoup(html, "html.parser").get_text(" ", strip=True), re.I):
                     store_extraction(key, [])  # unrelated newsletter, not a lost job alert
                     continue
+                if source == "Wellfound" and jobs and not complete:
+                    # Stated totals can include positions omitted from the actual email.
+                    buttons = [a for a in BeautifulSoup(html, "html.parser").select("a[href]")
+                               if a.get_text(" ", strip=True).lower() in {"view job", "learn more"}]
+                    if len(buttons) == len(jobs):
+                        state = RUN_REPORT["sources"][source + " email"]
+                        state["digest_count_mismatches"] = state.get("digest_count_mismatches", 0) + 1
+                        complete = True
                 if complete:
                     store_extraction(key, jobs)
                 else:
@@ -2792,6 +2825,8 @@ def run_metadata_alerts(service, source, seen, existing_cards, watching_list_id)
             except Exception as exc:
                 RUN_REPORT["warnings"].append(f"{source}: email read failed ({type(exc).__name__})")
                 continue
+        if email.get("cache_key") and cached.get("date") and cached["date"][:10] < (utcnow()-timedelta(days=30)).date().isoformat():
+            continue
         for job in jobs:
             if source == "Wellfound" and pre_filter({**job, "description": ""})[0] and title_is_plausible(job):
                 # Cached redirect is reused across runs; no attempt to bypass blocked descriptions.
@@ -2846,218 +2881,58 @@ def recover_legacy_alerts(collected, seen, existing_cards, watching_list_id):
 
 
 def run_gmail_scan_linkedin(service, seen, list_map, watching_list_id, existing_cards):
-    """
-    Scans Gmail for LinkedIn job alert emails and creates Trello cards.
-
-    LinkedIn alert emails come from jobs-noreply@linkedin.com with
-    subject lines like "7 new jobs for IT Manager" or
-    "New jobs matching your preferences".
-
-    Each email contains job title, company, location, and a direct
-    apply link to the LinkedIn posting.
-    """
-    log.info("Scanning Gmail for LinkedIn job alerts...")
-
-    lookback = CONFIG["gmail_lookback_days"]
-
-    # LinkedIn sends from this address
-    queries = [
-        f'from:(jobs-noreply@linkedin.com) newer_than:{lookback}d',
-        f'from:(linkedin.com) subject:(new jobs) newer_than:{lookback}d',
-        f'from:(linkedin.com) subject:(jobs for) newer_than:{lookback}d',
-    ]
-
-    emails = []
-    for query in queries:
-        results = search_gmail(service, query, max_results=20)
-        emails.extend(results)
-        if emails:
-            break
-
-    if not emails:
-        log.info("  No LinkedIn alert emails found.")
-        return 0
-
-    # Deduplicate by message ID
-    seen_ids = set()
-    unique_emails = []
-    for e in emails:
-        if e['id'] not in seen_ids:
-            seen_ids.add(e['id'])
-            unique_emails.append(e)
-    emails = unique_emails
-
-    log.info(f"  Found {len(emails)} LinkedIn alert email(s)")
-
-    client = anthropic.Anthropic(api_key=CONFIG["anthropic_api_key"], max_retries=0, timeout=60)
-    cards_created = 0
-
-    for email in emails:
-        body = get_email_body(service, email['id'])
-        content_for_claude = body if body else email['snippet']
-
-        prompt = f"""Extract job listings from this LinkedIn job alert email.
-
-Subject: {email['subject']}
-Content: {content_for_claude}
-
-Return ONLY a JSON array of job objects. If no clear jobs found, return [].
-Each object:
-{{"title": "job title", "company": "company name", "location": "location or Remote", "url": "LinkedIn job URL if visible or empty string", "salary": "salary if listed or Not listed"}}
-
-Extract every job listing you can find. Return only the JSON array, no other text."""
-
-        try:
-            message = budgeted_message(client,
-                model="claude-sonnet-4-6",
-                max_tokens=1000,
-                messages=[{"role": "user", "content": prompt}],
-            )
-            raw = message.content[0].text.strip()
-            listings = safe_parse_json_list(raw)
-        except Exception as e:
-            log.warning(f"  Could not parse LinkedIn email: {e}")
-            continue
-
-        if not listings:
-            continue
-
-        log.info(f"  Extracted {len(listings)} listing(s) from LinkedIn alert")
-
-        for listing in listings:
-            title = (listing.get("title") or "").strip()
-            company = (listing.get("company") or "See posting").strip()
-            url = (listing.get("url") or "").strip()
-            location = listing.get("location", "See posting").strip()
-            salary = listing.get("salary", "Not listed").strip()
-
-            if not title:
-                continue
-
-            job = {
-                "company":     company,
-                "title":       title,
-                "url":         url or "https://www.linkedin.com/jobs/",
-                "location":    location,
-                "salary":      salary,
-                "description": f"{title} at {company}. Location: {location}. Source: LinkedIn job alert.",
-                "source":      "LinkedIn (Gmail alert)",
-            }
-
-            outcome = process_job(job, seen, existing_cards, watching_list_id)
-            cards_created += outcome == "created"
-
-    log.info(f"  LinkedIn Gmail scan complete. {cards_created} card(s) created.")
-    return cards_created
+    return run_metadata_alerts(service, "LinkedIn", seen, existing_cards, watching_list_id)
 
 
 def run_gmail_scan_builtin(service, seen, list_map, watching_list_id, existing_cards):
-    """
-    Scans Gmail for Built In job alert emails and creates Trello cards.
+    return run_metadata_alerts(service, "Built In", seen, existing_cards, watching_list_id)
 
-    Built In alert emails come from hello@builtin.com or
-    notifications@builtin.com with subject lines like
-    "New jobs matching your search" or "Jobs you might like".
 
-    Each email contains job title, company, location, salary range,
-    and a direct link to the Built In posting.
-    """
-    log.info("Scanning Gmail for Built In job alerts...")
+def crawl_employers():
+    jobs, boards = employer_boards.crawl(alert_cache(), lambda: atomic_json(CONFIG["alert_extractions_file"], alert_cache()))
+    failed = [key for key, value in boards.items() if not value["healthy"]]
+    if failed:
+        RUN_REPORT["warnings"].append("Employer boards needing review: " + ", ".join(failed))
+    RUN_REPORT["employer_boards"] = boards
+    RUN_REPORT["sources"]["crawl_employers"] = {"healthy":len(failed)<len(boards),
+        "boards":len(boards), "unhealthy":len(failed), "collected":len(jobs)}
+    return jobs
 
-    lookback = CONFIG["gmail_lookback_days"]
 
-    queries = [
-        f'from:(builtin.com) subject:(jobs) newer_than:{lookback}d',
-        f'from:(builtin.com) newer_than:{lookback}d',
-    ]
-
-    emails = []
-    for query in queries:
-        results = search_gmail(service, query, max_results=20)
-        emails.extend(results)
-        if emails:
-            break
-
-    if not emails:
-        log.info("  No Built In alert emails found.")
-        return 0
-
-    # Deduplicate
-    seen_ids = set()
-    unique_emails = []
-    for e in emails:
-        if e['id'] not in seen_ids:
-            seen_ids.add(e['id'])
-            unique_emails.append(e)
-    emails = unique_emails
-
-    log.info(f"  Found {len(emails)} Built In alert email(s)")
-
-    client = anthropic.Anthropic(api_key=CONFIG["anthropic_api_key"], max_retries=0, timeout=60)
-    cards_created = 0
-
-    for email in emails:
-        body = get_email_body(service, email['id'])
-        content_for_claude = body if body else email['snippet']
-
-        prompt = f"""Extract job listings from this Built In job alert email.
-
-Subject: {email['subject']}
-Content: {content_for_claude}
-
-Return ONLY a JSON array of job objects. If no clear jobs found, return [].
-Each object:
-{{"title": "job title", "company": "company name", "location": "location or Remote", "url": "Built In job URL if visible or empty string", "salary": "salary if listed or Not listed"}}
-
-Extract every job listing you can find. Return only the JSON array, no other text."""
-
-        try:
-            message = budgeted_message(client,
-                model="claude-sonnet-4-6",
-                max_tokens=1000,
-                messages=[{"role": "user", "content": prompt}],
-            )
-            raw = message.content[0].text.strip()
-            listings = safe_parse_json_list(raw)
-        except Exception as e:
-            log.warning(f"  Could not parse Built In email: {e}")
+def recent_rechecks(seen, now):
+    """Revisit newly covered titles once. Never replay archived or delivered decisions."""
+    cutoff = (now - timedelta(days=30)).isoformat()
+    for entry in seen.values():
+        if entry.get('status') != 'filtered' or entry.get('policy_version') == POLICY_VERSION:
             continue
-
-        if not listings:
+        if (entry.get('date') or '') < cutoff or not entry.get('url') or entry.get('card_id'):
             continue
-
-        log.info(f"  Extracted {len(listings)} listing(s) from Built In alert")
-
-        for listing in listings:
-            title = (listing.get("title") or "").strip()
-            company = (listing.get("company") or "See posting").strip()
-            url = (listing.get("url") or "").strip()
-            location = listing.get("location", "See posting").strip()
-            salary = listing.get("salary", "Not listed").strip()
-
-            if not title:
-                continue
-
-            job = {
-                "company":     company,
-                "title":       title,
-                "url":         url or "https://builtin.com/jobs",
-                "location":    location,
-                "salary":      salary,
-                "description": f"{title} at {company}. Location: {location}. Source: Built In job alert.",
-                "source":      "Built In (Gmail alert)",
-            }
-
-            outcome = process_job(job, seen, existing_cards, watching_list_id)
-            cards_created += outcome == "created"
-
-    log.info(f"  Built In Gmail scan complete. {cards_created} card(s) created.")
-    return cards_created
+        title = entry.get('title', '')
+        candidate = {k:entry.get(k) or '' for k in ('title','url','company','location','salary','employment_type','source')}
+        if not (role_screen.focused(title) or engagement.service_signal(candidate)):
+            continue
+        if not re.search(r'title|domain|technical|software', entry.get('reason',''), re.I):
+            continue
+        candidate['recheck_date'] = entry['date'][:10]
+        candidate['description'] = ''
+        candidate['metadata_source'] = 'Rechecked listing from ' + entry['date'][:10] + ' — confirm still open'
+        if entry.get('source') in additional_sources.FEEDS or entry.get('source') == 'NTEN':
+            # Only live feeds can confirm the current availability of these older listings.
+            continue
+        yield candidate
 
 
-# ─────────────────────────────────────────────
-# MAIN CRAWL + SCORE + POST PIPELINE
-# ─────────────────────────────────────────────
+def weekly_activity():
+    def get(endpoint, params):
+        response = requests.get(f"{TRELLO_BASE}/boards/{CONFIG['trello_board_id']}/{endpoint}",
+                                params=trello_params(params), timeout=30)
+        response.raise_for_status()
+        return response.json()
+    try:
+        RUN_REPORT['weekly_activity'] = pipeline_report.collect(get, utcnow())
+    except Exception as exc:
+        RUN_REPORT['warnings'].append("Trello activity report unavailable: " + type(exc).__name__)
+
 
 def run_job_crawl():
     log.info("JOB CRAWL STARTING")
@@ -3071,11 +2946,12 @@ def run_job_crawl():
                   if v.get("status") in RETRY_STATES and v.get("job")
                   and should_process(seen, v["job"])]
     retry_jobs.sort(key=lambda j: seen[posting_key(j)].get("retry_after", ""))
-    crawlers = [crawl_remote_impact, crawl_tech_jobs_for_good, crawl_ffwd]
+    crawlers = []
     if CONFIG["enable_nten"]:
         crawlers.append(crawl_nten)
     if CONFIG["enable_additional_sources"]:
         crawlers.append(crawl_additional_sources)
+    crawlers.extend([crawl_remote_impact, crawl_tech_jobs_for_good, crawl_ffwd, crawl_employers])
     for crawler in crawlers:
         name = crawler.__name__
         try:
@@ -3089,6 +2965,8 @@ def run_job_crawl():
             RUN_REPORT["sources"][name] = {"healthy": False}
             RUN_REPORT["warnings"].append(f"{name}: {type(exc).__name__}")
             log.exception("Source failed: %s", name)
+    for job in list(recent_rechecks(seen, utcnow())):
+        process_job(job, seen, existing_cards, watching_list_id)
     for job in retry_jobs:
         process_job(dict(job), seen, existing_cards, watching_list_id)
     save_seen_jobs(seen)
@@ -3140,6 +3018,8 @@ def main():
     flush_job_queue(first_scores_only=True)
     flush_job_queue()
     flag_same_run_employers()
+    if not (args.gmail or args.reconcile) and CONFIG.get('trello_token'):
+        weekly_activity()
 
 
 if __name__ == "__main__":

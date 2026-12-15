@@ -2,6 +2,16 @@
 
 This is the inexpensive discovery and first-screen stage of a two-stage job search. It collects listings, checks title/location/remote/pay metadata, and places promising **named-company** leads in Trello. A separate Claude project does the deep vet: full descriptions, employer websites, responsibilities, credentials, and overall suitability.
 
+## December 15, 2026 discovery priorities
+
+Review Ravensbreath Lab client opportunities first, then nonprofit and mission-oriented employment, then focused commercial remote roles. Priority labels reflect the source, not a verified legal classification. Each queue still gets all qualifying leads. Daily discovery runs at 9:30 a.m. Eastern through Claude. The private Actions summary includes a rolling seven-day Trello activity report by source. A project moving to Applied counts as a proposal. Explicit Won and Paid list or label events are counted separately. A missing event is not evidence of lost business.
+
+- [CriticalWP](https://criticalwp.com/rfp/) and [The Bid Daily free RFPs](https://thebiddaily.com/category/digital-rfp-free/) supplement the procurement watchlist. Verify original documents and deadlines. Check recurring services, maintenance, fractional IT leadership, agency overflow, integrations, automation and scoped builds first.
+- The employer watchlist adds 51 Greenhouse and four Lever boards. Each is checked once per Eastern calendar day, with posting-level remote and role checks. Older active postings carry a verification note. The private report includes per-board failures.
+- LinkedIn and Built In use existing email digests only. Wellfound supports both button formats. Airtable topic links are decoded locally. Contacts, unsolicited pitches and unnamed clients never become leads. Make and n8n still need actual alert samples for validation.
+- On policy change, eligible previously filtered titles from the last 30 days can be rechecked. Closed cards remain protected. Source feeds must rediscover listings whose original screening requires live document evidence.
+- For employment, include AI adoption, business systems, CRM, enterprise applications, implementation and technical delivery. Require concrete implementation evidence for generic solutions roles. Generic product and operations titles from broad commercial feeds are deprioritized by the title screen.
+
 ## November 6 screening update
 
 The full-time salary floor remains **$90,000**, with the existing part-time exception and **$65/hour** contract floor. These changes add no AI/model calls. Claude remains the daily trigger and the separate deep-vet stage.
@@ -43,7 +53,7 @@ The offline Upwork rate regression verifies the shared screening rule only; it i
 - [Achievement First procurement](https://www.achievementfirst.org/category/partnerships/) and [National Trust RFPs](https://savingplaces.org/requests-for-proposals): small direct procurement watchlist
 - Make Hire Help, Airtable Jobs Board and n8n Jobs: **email notifications only**, pending subscriptions and validation against real account alerts
 - Idealist and Wellfound saved-search/recommendation emails in Gmail
-- LinkedIn and Built In integrations remain disabled
+- LinkedIn and Built In job alerts in Gmail
 
 **Free first-pass screening**
 - Title must indicate IT, technical project/program work, AI workflow, or adjacent operations.
@@ -63,7 +73,7 @@ The offline Upwork rate regression verifies the shared screening rule only; it i
 Cards in **Watching — Roles** and **Watching — Projects** say **First-pass lead — awaiting Claude deep vet**. They include employer, source link, listed location/pay, and specific facts to verify. They do not claim to be fully vetted, assign a suitability score, or invent salary recommendations or remote eligibility.
 
 **NTEN employment and client projects**
-One tool uses two review queues. **Roles** includes salaried, part-time and contract staff positions. **Projects** includes scoped client builds, fixed-price work and RFPs. A contract label alone does not make something a project. NTEN and the added sources retain `[Employment]`, `[Contract]`, or `[RFP]` in each card title. Website/web-app, integration, automation, internal-tool, database, and nonprofit-operations signals are screened locally; bare “development” is not a software signal. Employment relevance uses the title to avoid treating incidental CRM/website mentions in fundraising jobs as technical work. Project descriptions and attached PDF text can supply concrete scope signals.
+One tool uses two review queues. **Roles** includes salaried, part-time and contract staff positions. **Projects** includes scoped client builds, fixed-price work and RFPs. A contract label alone does not make something a project. Type is recorded in the description. Website/web-app, integration, automation, internal-tool, database, and nonprofit-operations signals are screened locally; bare “development” is not a software signal. Employment relevance uses the title to avoid treating incidental CRM/website mentions in fundraising jobs as technical work. Project descriptions and attached PDF text can supply concrete scope signals.
 
 Both tracks use free, deterministic screening; the separate Claude project retains the deep vet. Annual employment uses the existing salary floor and part-time exception; hourly contracts use the existing $65 floor. Explicit **project budgets remain total project budgets**, and unknown periods remain unknown. Neither is converted into a salary or an invented hourly rate. Project scope, effort, pricing, references, and suitability remain for the separate deep vet.
 
@@ -88,7 +98,7 @@ Use the Gmail account already connected to this agent, sign in, and enable categ
 Exact notification menus depend on the account/site version. No passwords or API keys are needed by the agent for these sources. Once a real alert arrives, verify the template. The initial parser accepts single hiring-topic notifications with explicit company/client fields; replies and “for hire” ads are excluded. Unknown templates/digests retain original input in the private retry cache; missing client identity stays in review and never creates an unnamed card. Until real alerts have been checked, these integrations are provisional, not verified end-to-end.
 
 **Claude deep-vet project update (paste into project instructions)**
-> Read both `Watching — Roles` and `Watching — Projects`. Treat the crawler's metadata as preliminary evidence. For Roles, check the full JD, real employer, fully remote eligibility from New Jersey, responsibilities, and compensation ($90k annual floor except part-time employment; $65/hour contract floor). For Projects, assess Ravensbreath Lab's fit for websites/apps, integrations, automation, internal tools and databases; verify the actual client, remote delivery, scope, total budget versus effort, proposal deadline/time zone, references, vendor qualifications, submission requirements and every linked RFP/addendum. Keep annual salary, hourly rates and total project budgets distinct. Contract staff positions stay in Roles. Do not reopen archived passes. Project proposals and client follow-up are manual; job-email automation only manages Roles.
+> Review Projects first, then nonprofit and mission-aligned roles, then focused commercial roles. Treat the crawler's metadata as preliminary evidence. For Roles, check the full JD, real employer, fully remote eligibility from New Jersey, responsibilities, and compensation ($90k annual floor except part-time employment; $65/hour contract floor). For Projects, assess Ravensbreath Lab's fit for websites/apps, integrations, automation, internal tools and databases; verify the actual client, remote delivery, scope, total budget versus effort, proposal deadline/time zone, references, vendor qualifications, submission requirements and every linked RFP/addendum. Keep annual salary, hourly rates and total project budgets distinct. Contract staff positions stay in Roles. Do not reopen archived passes. Project proposals and client follow-up are manual; job-email automation only manages Roles.
 
 **Gmail pipeline tracking**
 Scans the inbox daily for emails from active role pipeline companies. Project cards are excluded from both application-status scanning and reconciliation, including when moved to another list. Uses Claude to classify each email (interview invite, rejection, application confirmation) and moves Trello cards between pipeline stages automatically. Also reads job alert emails to extract basic listing metadata.
@@ -196,7 +206,7 @@ python3 jeff_job_agent.py --gmail
 
 Production runs in a separate private GitHub runner repository, keeping personal state and logs private. A Claude routine triggers its `workflow_dispatch` each morning. GitHub's `schedule` trigger is disabled. A concurrency guard prevents overlapping runs.
 
-Deploy these together: `jeff_job_agent.py`, `role_screen.py`, `first_pass.py`, `geographic_filters.py`, `job_quality.py`, `api_budget.py`, `engagement.py`, `nten_source.py`, `additional_sources.py`, `community_alerts.py`, `requirements.txt`, and `tests/`. Keep credentials, profile, caches, and Trello evaluation data out of the public repository. The runner runs the offline test suite before executing and commits its private state afterward.
+Deploy these together: `jeff_job_agent.py`, `role_screen.py`, `first_pass.py`, `geographic_filters.py`, `job_quality.py`, `api_budget.py`, `engagement.py`, `nten_source.py`, `additional_sources.py`, `community_alerts.py`, `digest_sources.py`, `employer_boards.py`, `pipeline_report.py`, `requirements.txt`, and `tests/`. Keep credentials, profile, caches, and Trello evaluation data out of the public repository. The runner runs the offline test suite before executing and commits its private state afterward.
 
 
 ---
@@ -205,7 +215,7 @@ Deploy these together: `jeff_job_agent.py`, `role_screen.py`, `first_pass.py`, `
 
 The API spending ceiling remains **$0.75/day**, resetting at midnight America/New_York. It is a safety limit, not a spending target. Existing daily usage is preserved across reruns and deployments.
 
-**Job screening and Idealist/Wellfound HTML parsing make no paid model calls.** The application-status classification and reconciliation features can still use the API. They retain their cached decisions and the same spending guard. The older disabled LinkedIn/Built In parsers also use the guard if explicitly re-enabled.
+**Job screening and Idealist/Wellfound HTML parsing make no paid model calls.** The application-status classification and reconciliation features can still use the API. They retain their cached decisions and the same spending guard. LinkedIn and Built In use deterministic HTML parsing.
 
 - Parse job-card HTML directly, retaining title, employer, location, salary, and links.
 - Keep incomplete input for review; do not silently substitute an empty successful extraction.
@@ -232,7 +242,7 @@ The API spending ceiling remains **$0.75/day**, resetting at midnight America/Ne
 
 The private Actions summary distinguishes `complete`, `partial`, and `failed`, with actual outcomes and API usage. An empty candidate list, inaccessible source, and reached API cap are different outcomes. Run artifacts include `run_report.json` and `review_jobs.json`.
 
-The Claude daily trigger is unchanged. Wellfound alerts observed at 9:25 AM Eastern arrive after the observed 7:20 AM run; the next daily run picks those up unless the trigger time is adjusted separately.
+The single daily Claude trigger runs after the usual morning Wellfound digests. Later email arrivals fall within the next scan.
 
 ---
 

@@ -28,9 +28,10 @@ CACHE_KEY = 'source:nten:v1'
 USER_AGENT = 'JobDiscoveryBot/1.0 (+https://github.com/jeffnovotny415/job-search-agent)'
 MAX_BYTES = 8 * 1024 * 1024
 SKILLS = {
+    'Fractional technology leadership': r'\bfractional (?:CTO|CIO|(?:head|director|VP) of (?:IT|technology)|technology director|IT director|IT management)\b',
     'Websites / web apps': r'\b(?:websites?|web (?:development|developer|design|apps?|applications?)|wordpress|drupal|front[- ]?end|full[- ]?stack|ui/ux|ux/ui|webflow|woocommerce|ecrm)\b',
     'Integrations / systems': r'\b(?:integrations?|salesforce|crm|managed service provider|business systems|information (?:technology|systems)|IT (?:manager|director|support|operations)|systems (?:and data )?(?:manager|administrator|analyst))\b',
-    'Automation / internal tools': r'\b(?:automation|workflows?|internal tools?|business applications?|airtable|n8n|make\.com|zapier|softr|webflow|AI (?:engineer|operations)|artificial intelligence)\b',
+    'Automation / internal tools': r'\b(?:automation|workflows?|internal tools?|business applications?|AI (?:implementation|adoption|enablement)|airtable|n8n|make\.com|zapier|softr|webflow|AI (?:engineer|operations)|artificial intelligence)\b',
     'Databases': r'\b(?:databases?|data (?:architecture|engineer|engineering)|SQL)\b',
     'Nonprofit operations': r'\b(?:operations (?:manager|director)|director of operations|technical (?:project|program) manager)\b',
 }
@@ -236,6 +237,10 @@ def screen(job, annual_floor=90000, contract_floor=65, home_state='NJ'):
         result.update(decision='skip', reason='Unpaid/equity/revenue-share-only opportunity')
     result['flags'].extend(job.get('source_flags', []))
     if project_track:
+        if re.search(r'\b(?:translat(?:e|ion|or)|proofread(?:er|ing)?|post-edit|localization only)\b', job.get('title',''), re.I):
+            result.update(decision='skip', reason='Translation or editing assignment')
+        if re.search(r'\b(?:retainer|maintenance|ongoing support|fractional|subcontract|white[- ]label|agency overflow)\b', job.get('title','') + ' ' + text[:1800], re.I):
+            result['flags'].append('Potential recurring or agency work — check support term, workload and scope')
         result['flags'].append('Verify remote delivery and vendor/service-area eligibility; client address does not establish an employee residence requirement')
         result['flags'].append('Verify proposal deadline/time zone, references, eligibility, scope and all linked documents/addenda before pursuing')
     return result

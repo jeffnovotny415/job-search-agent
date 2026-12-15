@@ -62,16 +62,20 @@ def parse_idealist_html(html):
 def parse_wellfound_html(html):
     soup = BeautifulSoup(html, 'html.parser')
     jobs = []
+    promoted = 0
     for link in soup.select('a[href]'):
-        if link.get_text(' ', strip=True).lower() != 'learn more':
+        if link.get_text(' ', strip=True).lower() not in {'learn more', 'view job'}:
             continue
-        host = urlsplit(link['href']).hostname
+        parts = urlsplit(link['href'])
+        host = parts.hostname
+        if parts.scheme != 'https' or parts.username or not re.match(r'^/(?:s/c/|jobs/\d+)', parts.path):
+            continue
         if host not in {'links.wellfound.com', 'wellfound.com', 'www.wellfound.com'}:
             continue
         for table in link.find_parents('table'):
             lines = [clean(s) for s in table.stripped_strings if clean(s)]
             employer_index = next((i for i, s in enumerate(lines) if 'Employees' in s), None)
-            more = [a for a in table.select('a[href]') if a.get_text(' ', strip=True).lower() == 'learn more']
+            more = [a for a in table.select('a[href]') if a.get_text(' ', strip=True).lower() in {'learn more', 'view job'}]
             if employer_index is None or len(more) != 1 or not lines:
                 continue
             # Templates can put '/ 11-50 Employees' in its own span or after the name.
@@ -80,19 +84,20 @@ def parse_wellfound_html(html):
                 company = lines[employer_index - 1]
             if not company or company == lines[0]:
                 continue
+            promoted += int('Promoted' in lines)
             details = clean(' '.join(lines[employer_index + 1:]))
             segments = [clean(s) for s in details.split('|') if clean(s)]
             salary = next((s for s in segments if re.search(r'\$|\bUSD\b', s)), 'Not listed')
             # Location lies immediately before the experience field in both sampled templates.
-            experience = next((i for i, s in enumerate(segments) if re.search(r'years? of exp', s, re.I)), None)
+            experience = next((i for i, s in enumerate(segments) if re.search(r'years? of exp|no experience required', s, re.I)), None)
             location = segments[experience - 1] if experience and segments[experience - 1] != salary else 'Not specified'
             jobs.append({'title': lines[0], 'company': company, 'url': link['href'],
                          'salary': salary, 'location': location,
                          'employment_type': 'part-time' if re.search(r'part[- ]time', details, re.I) else 'contract' if re.search(r'\bcontract\b', details, re.I) else '',
                          'description': '', 'source': 'Wellfound (Gmail alert)', 'metadata_source': 'Email listing'})
             break
-    expected = re.search(r'found\s+(\d+)\s+new jobs', soup.get_text(' ', strip=True))
-    return jobs, bool(expected and len(jobs) == int(expected[1]))
+    expected = re.search(r'found\s+(\d+)\s+new jobs?', soup.get_text(' ', strip=True))
+    return jobs, bool(expected and int(expected[1]) in {len(jobs), len(jobs) - promoted})
 
 
 def posted_pay(value):

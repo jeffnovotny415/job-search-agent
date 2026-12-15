@@ -13,6 +13,8 @@ import nten_source as n
 from engagement import track
 
 FEEDS = {
+    'CriticalWP': 'https://criticalwp.com/rfp/',
+    'The Bid Daily': 'https://thebiddaily.com/category/digital-rfp-free/',
     'WordPress Jobs': 'https://jobs.wordpress.net/feed/',
     'We Work Remotely': 'https://weworkremotely.com/remote-jobs.rss',
     'Recidiviz': 'https://boards-api.greenhouse.io/v1/boards/recidiviz/jobs?content=true',
@@ -198,6 +200,63 @@ def expired(job, now=None):
     return False
 
 
+def rfp(source, title, company, url, body, location, deadline='', documents=None):
+    if not company or not title or urlsplit(url).scheme not in {'https', 'http'}:
+        raise ValueError('Incomplete procurement listing')
+    pay = listed_pay(body)
+    return normalize(dict(source=source, company=company, title=title, url=url, description=body,
+        opportunity_type='RFP', employment_type='Vendor proposal', location=location,
+        salary=pay, compensation_unit=n.pay_unit(pay) if n.pay_unit(pay) == 'hour' else
+        'project' if pay != 'Not listed' else 'unknown', expires_at=deadline,
+        documents=documents or [], source_flags=['Verify the original solicitation, amendments and vendor location rules']))
+
+
+def criticalwp(data):
+    cards = n.soup_for(data).select('article.rfp-card')
+    if not cards:
+        raise ValueError('No RFP cards found; check source')
+    jobs = []
+    for card in cards:
+        company = card.select_one('.rfp-card-org').get_text(strip=True)
+        title = card.select_one('h2').get_text(strip=True)
+        url = card.select_one('a.rfp-view-btn')['href']
+        deadline = card['data-deadline']
+        body = 'Proposal deadline: ' + deadline + '\n' + card.select_one('.blog-card-excerpt').get_text(' ', strip=True)
+        location = card.select_one('.rfp-card-location').get_text(strip=True)
+        jobs.append(rfp('CriticalWP', title, company, url, body, location, deadline,
+                        [{'url':url, 'label':'Official RFP'}]))
+    return jobs
+
+
+def bid_daily(data, client, warnings):
+    links = n.soup_for(data).select('h2 a[href^="https://thebiddaily.com/digital-rfp-free/"]')
+    if not links:
+        raise ValueError('Free RFP index layout changed')
+    jobs = []
+    for link in links[:12]:
+        title = link.get_text(' ', strip=True)
+        if re.search(r'\b(?:Canada|CAD|UK|South Africa|Alberta|Ottawa|Australia|EUR|GBP)\b|[£€]', title, re.I):
+            continue
+        try:
+            page = n.soup_for(client.get(link['href'])).select_one('article .entry-content')
+            body = page.get_text('\n', strip=True).split('Want inbound opportunities')[0]
+            # Only accept a named buyer in the heading corroborated by the overview.
+            company = re.split(r'\s+(?:seeks|requests|invites|website|web design|digital platform|CRM|technology services|software development)\b', title, flags=re.I)[0]
+            if company == title or company.casefold() not in body[:500].casefold():
+                warnings.append('Review only: unverified issuer ' + link['href'])
+                continue
+            if not re.search(r'\b(?:U\.?S\.?A?|United States|Minnesota|California|New York|New Jersey|Massachusetts|Pennsylvania|Illinois|Texas|Florida|Washington State)\b',body[:1000]):
+                warnings.append('Review only: verify US eligibility ' + link['href'])
+                continue
+            docs = [{'url':a['href'], 'label':'Original RFP'} for a in page.select('a[href^="https://"]')
+                    if re.search(r'RFP documents?|download (?:the )?(?:RFP|proposal)|official RFP', a.get_text(' ',strip=True), re.I)]
+            jobs.append(rfp('The Bid Daily', title, company, docs[0]['url'] if docs else link['href'],
+                            body, 'Not specified', documents=docs))
+        except Exception as exc:
+            warnings.append('Free bid detail unavailable: ' + type(exc).__name__)
+    return jobs
+
+
 def crawl(cache, save, client=None, now=None):
     today = (now or datetime.now(timezone.utc)).astimezone(ZoneInfo('America/New_York')).date().isoformat()
     client = client or n.PoliteClient()
@@ -224,6 +283,10 @@ def crawl(cache, save, client=None, now=None):
                         except Exception as exc:
                             warnings.append('WordPress detail unavailable: ' + type(exc).__name__)
                             job.setdefault('source_flags', []).append('Posting metadata unavailable; employer needs verification')
+            elif source == 'CriticalWP':
+                jobs = criticalwp(data)
+            elif source == 'The Bid Daily':
+                jobs = bid_daily(data, client, warnings)
             elif source == 'Recidiviz':
                 jobs = parse_greenhouse(data)
             elif source == 'National Trust RFPs':
@@ -238,7 +301,8 @@ def crawl(cache, save, client=None, now=None):
                 if len(urls) > 5:
                     raise ValueError('RFP detail limit exceeded')
                 jobs = [parse_achievement(client.get(link).decode('utf-8'), link) for link in urls]
-            if source in {'Achievement First RFPs', 'National Trust RFPs'}:
+            if source in {'Achievement First RFPs', 'National Trust RFPs', 'CriticalWP', 'The Bid Daily'}:
+                jobs = [job for job in jobs if not expired(job, now)]
                 prior_jobs = {j['url']: j for j in old.get('jobs', [])}
                 for job in jobs:
                     previous_docs = {d['url']: d for d in prior_jobs.get(job['url'], {}).get('documents', [])}
@@ -261,9 +325,17 @@ def crawl(cache, save, client=None, now=None):
                             if prior.get('text'):
                                 doc['text'] = prior['text']
                             doc['status'] = 'Read failed; previous text retained' if prior.get('text') else 'Read failed; verify manually'
+                    if job['salary'] == 'Not listed' and source in {'CriticalWP', 'The Bid Daily'}:
+                        pay = listed_pay('\n'.join(doc.get('text','') for doc in job.get('documents', [])))
+                        if pay != 'Not listed':
+                            job.update(salary=pay, compensation_unit='hour' if n.pay_unit(pay)=='hour' else 'project')
                     normalize(job)
             state['jobs'] = jobs
+            review = [w for w in warnings if w.startswith('Review only:')]
+            warnings = [w for w in warnings if w not in review]
             state['health'] = {'healthy': not warnings, 'collected': len(jobs), 'warnings': warnings}
+            if review:
+                state['health']['review'] = review
         except Exception as exc:
             state['health'] = {'healthy': False, 'warning': f'{type(exc).__name__}: {exc}'}
         save(); all_jobs.extend(state['jobs']); health[source] = state['health']

@@ -128,6 +128,14 @@ def state_eligibility(text, location='', home_state='NJ'):
     # JSON-LD, or a city followed by a state, is not an eligibility restriction.
     obj = object_value(location)
     label = str(obj.get('listingLocation', '') if obj else location or '').strip()
+    label = re.sub(r'^Anywhere in (.+?) \(Remote\)$', r'Remote in \1', label, flags=re.I)
+    # Employer feeds may list several remote offices as separate locations.
+    regions = re.findall(r'(?:^|;)\s*Remote\s*-\s*([^;]+)', label, re.I)
+    if regions and len(regions) == len(label.split(';')):
+        if not any(re.search(r'\b(?:US|USA|United States|NJ|New Jersey|nationwide|anywhere|global|worldwide|Americas|east coast|northeast)\b', r, re.I) for r in regions):
+            if all(_state_list(r)[0] or re.fullmatch(r'Austin|Chicago|Dallas|Houston|Seattle|Boston|San Francisco|SF Bay Area|NYC', r.strip(), re.I) for r in regions):
+                return 'Remote locations exclude New Jersey: ' + ', '.join(regions), None
+    label = re.sub(r'^([A-Za-z ]+) Remote$', r'Remote in \1', label, flags=re.I)
     remote = re.match(r'^remote\s+(?:in\s+)?', label, re.I)
     if remote:
         listed, remainder = _state_list(label[remote.end():])

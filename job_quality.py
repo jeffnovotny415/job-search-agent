@@ -10,7 +10,7 @@ from urllib.parse import parse_qsl, unquote, urlencode, urlsplit, urlunsplit
 
 from bs4 import BeautifulSoup
 
-POLICY_VERSION = "2026-11-builder-v1"
+POLICY_VERSION = "2026-12-discovery-v1"
 UNKNOWN_COMPANIES = {"", "unknown", "see posting", "not listed", "n a", "not provided", "confidential", "confidential employer", "company not listed"}
 RETRY_STATES = {"score_failed", "delivery_failed", "description_unavailable", "needs_review", "budget_deferred"}
 TRACKING_PARAMETERS = {"gh_src", "source", "ref", "referral", "mc_cid", "mc_eid"}
